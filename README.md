@@ -33,7 +33,7 @@ Sayclick is Mac-only, like Skydive: macOS 14 or later on Apple silicon. Intel Ma
 </p>
 
 
-One line in Terminal (checks the SHA-256 before it installs anything, no sudo):
+One line in Terminal (checks the SHA-256 before it installs anything, no sudo). Until the first release is published, the one-liner falls back to building from source automatically (clone + `make app`), and says so:
 
 ```bash
 curl -fsSL https://shadow7019.github.io/sayclick/install.sh | sh
@@ -41,7 +41,7 @@ curl -fsSL https://shadow7019.github.io/sayclick/install.sh | sh
 
 Homebrew is not published yet. Use the one-line installer or the DMG above.
 
-From source (needs the Command Line Tools, `xcode-select --install`, no Xcode, and Python 3.11+ or [uv](https://docs.astral.sh/uv/)):
+From source (needs only the Command Line Tools, `xcode-select --install`, no Xcode; if neither Python 3.11+ nor [uv](https://docs.astral.sh/uv/) is present, the build installs uv itself into `~/.local/bin`, no sudo, and uv fetches Python):
 
 ```bash
 git clone https://github.com/shadow7019/sayclick && cd sayclick

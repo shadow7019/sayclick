@@ -200,6 +200,77 @@ def test_missing_release_fails(tmp_path):
     assert not dest.exists()
 
 
+def stub_mac_tools(tmp_path: Path) -> Path:
+    """Fake sw_vers/hdiutil/xcode-select/git/make so the macOS path runs anywhere.
+
+    The git stub creates the clone destination; the make stub creates a tiny
+    app/build/Sayclick.app inside it, like a real `make app` would."""
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir(exist_ok=True)
+    stubs = {
+        "sw_vers": "#!/bin/sh\necho 14.0\n",
+        "hdiutil": "#!/bin/sh\nexit 0\n",
+        "xcode-select": "#!/bin/sh\necho /Library/Developer/CommandLineTools\n",
+        "git": '#!/bin/sh\nfor last; do :; done\nmkdir -p "$last/.git"\n',
+        "make": "#!/bin/sh\nmkdir -p app/build/Sayclick.app/Contents\ntouch app/build/Sayclick.app/Contents/built-from-source\n",
+    }
+    for name, body in stubs.items():
+        p = fakebin / name
+        p.write_text(body, encoding="utf-8")
+        p.chmod(0o755)
+    return fakebin
+
+
+def test_missing_release_falls_back_to_source_build_on_macos(tmp_path):
+    release = tmp_path / "empty"
+    release.mkdir()
+    dest = tmp_path / "Apps"
+    fakebin = stub_mac_tools(tmp_path)
+    r = run(
+        tmp_path,
+        release,
+        dest,
+        SAYCLICK_OS="Darwin",
+        PATH=f"{fakebin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        SAYCLICK_SOURCE_DIR=str(tmp_path / "src"),
+        SAYCLICK_REPO_URL="https://example.invalid/sayclick",
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "building Sayclick from source" in r.stdout
+    assert (dest / "Sayclick.app" / "Contents" / "built-from-source").exists()
+    assert not leftovers(tmp_path)
+
+
+def test_checksum_mismatch_never_falls_back_to_source(tmp_path):
+    release = tmp_path / "release"
+    release.mkdir()
+    (release / DMG).write_bytes(b"not a real dmg\n")
+    write_sums(release, {DMG: "0" * 64})
+    dest = tmp_path / "Apps"
+    fakebin = stub_mac_tools(tmp_path)
+    r = run(
+        tmp_path,
+        release,
+        dest,
+        SAYCLICK_OS="Darwin",
+        PATH=f"{fakebin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        SAYCLICK_SOURCE_DIR=str(tmp_path / "src"),
+    )
+    assert r.returncode != 0 and "checksum mismatch" in r.stderr
+    assert not (tmp_path / "src").exists()
+    assert not dest.exists() or not any(dest.iterdir())
+
+
+def test_source_build_bootstraps_uv_when_python_missing():
+    script = ROOT / "scripts" / "install.sh"
+    if not script.exists():
+        pytest.skip("scripts/install.sh not present")
+    text = script.read_text(encoding="utf-8")
+    assert "https://astral.sh/uv/install.sh" in text
+    assert '"$HOME/.local/bin/uv"' in text
+    assert "could not be installed automatically" in text
+
+
 def test_linux_good_hash_installs_the_appimage(tmp_path, linux_release):
     write_sums(linux_release, {APPIMAGE: sha256(linux_release / APPIMAGE)})
     dest = tmp_path / "bin"

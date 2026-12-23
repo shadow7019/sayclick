@@ -12,9 +12,11 @@
 # permissions when you rebuild (public #831; see app/scripts/bundle.sh for
 # which identity, and the build output for how to undo it).
 #
-# Needs macOS 14+, the Command Line Tools (Swift 6) and Python 3.11+ (or uv,
-# which fetches Python for you). Installs pinned dependencies only, into
-# .venv inside this folder. Writes one small file that tells the app where
+# Needs macOS 14+ and the Command Line Tools (Swift 6). Python 3.11+ is used
+# when present; with neither Python 3.11+ nor uv, uv is installed first via
+# its official installer (into ~/.local/bin, no sudo) and fetches Python.
+# Installs pinned dependencies only, into .venv inside this folder. Writes
+# one small file that tells the app where
 # its brain lives: ~/Library/Application Support/Sayclick/brain.json.
 # Nothing is installed system-wide and no key is asked for here.
 set -eu
@@ -28,7 +30,7 @@ for arg in "$@"; do
     --debug) SAYCLICK_CONFIG=debug; export SAYCLICK_CONFIG ;;
     --brain) APP_BUILD=0 ;;
     --open) OPEN=1 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg (see --help)"; exit 2 ;;
   esac
 done
@@ -55,14 +57,47 @@ pick_python() {
   done
   return 1
 }
+# No Python 3.11+ and no uv: install uv with its official installer, into
+# this user's account only. Idempotent: an existing uv (even off PATH) is
+# reused, and re-running the installer over one is harmless.
+ensure_uv() {
+  for candidate in "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv"; do
+    if [ -x "$candidate" ]; then
+      UV="$candidate"
+      PATH="$(dirname "$candidate"):$PATH"; export PATH
+      return 0
+    fi
+  done
+  echo "    no Python 3.11+ or uv found; installing uv (official installer, no sudo)"
+  uv_installer="$(mktemp "${TMPDIR:-/tmp}/sayclick-uv-install.XXXXXX")"
+  if curl -LsSf https://astral.sh/uv/install.sh -o "$uv_installer" && sh "$uv_installer"; then
+    rm -f "$uv_installer"
+  else
+    rm -f "$uv_installer"
+    return 1
+  fi
+  for candidate in "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv"; do
+    if [ -x "$candidate" ]; then
+      UV="$candidate"
+      PATH="$(dirname "$candidate"):$PATH"; export PATH
+      echo "    uv installed at $UV"
+      return 0
+    fi
+  done
+  UV="$(command -v uv || true)"
+  [ -n "$UV" ]
+}
 if [ ! -x "$VENV/bin/python" ] || ! "$VENV/bin/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
+  if [ -z "$UV" ] && ! pick_python >/dev/null; then
+    ensure_uv || fail "Python 3.11 or newer is missing and uv could not be installed automatically. Install uv yourself (curl -LsSf https://astral.sh/uv/install.sh | sh), or Python from python.org or Homebrew (brew install python), then run this again."
+  fi
   rm -rf "$VENV"
   if [ -n "$UV" ]; then
     # On-device speech has no wheels for 3.14 yet: prefer 3.12 or 3.13 if one is here.
     "$UV" venv --quiet --no-python-downloads --python ">=3.12,<3.14" "$VENV" 2>/dev/null \
       || "$UV" venv --quiet --python ">=3.11" "$VENV"
   else
-    PY="$(pick_python)" || fail "Python 3.11 or newer is missing. Install uv (https://docs.astral.sh/uv/) or Python from python.org or Homebrew (brew install python)."
+    PY="$(pick_python)" || fail "Python 3.11 or newer is missing and uv could not be installed automatically. Install uv yourself (curl -LsSf https://astral.sh/uv/install.sh | sh), or Python from python.org or Homebrew (brew install python), then run this again."
     "$PY" -m venv "$VENV"
   fi
 fi
