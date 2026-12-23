@@ -177,6 +177,10 @@ final class AppState: ObservableObject {
     /// on). Off: Sayclick asks only before quitting an app or closing a window
     /// or tab. Sent to the brain in session.create.
     @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
+    /// Hands-free opt-in (default off): routine actions run automatically;
+    /// sending, deleting, submitting, paying or entering a password still
+    /// ask every time. Persisted; shown in the menu bar while on.
+    @Published var handsFree: Bool { didSet { defaults.set(handsFree, forKey: "handsFree"); captureChanged(oldValue != handsFree) } }
     @Published var countdown: Int {
         didSet {
             let clamped = min(10, max(1, countdown))
@@ -500,6 +504,7 @@ final class AppState: ObservableObject {
         }
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
+        handsFree = d.object(forKey: "handsFree") as? Bool ?? false
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
@@ -924,6 +929,7 @@ final class AppState: ObservableObject {
         cfg.captureMode = captureMode
         cfg.targetApp = captureMode == .app ? sharedApp : nil  // Private mode: input and capture stay in that app
         cfg.confirmations = confirmRisky
+        cfg.handsFree = handsFree
         cfg.confirmCountdown = Double(countdown)
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance

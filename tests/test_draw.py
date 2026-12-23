@@ -113,7 +113,7 @@ def test_lines_are_checked():
         ("step 100 5 5", "1-99"),
         ("line 1 1 1 1", "two different points"),
         ("label 5 5", "label needs"),
-        ('label 5 5 "' + "x" * 121 + '"', "1-120 printable"),
+        ('label 5 5 "' + "x" * 501 + '"', "1-500 printable"),
         ('answer "' + "x" * 4001 + '"', "4000"),
         ('card 5 5 "' + "x" * 601 + '"', "600"),
         ("erase 1 1 5 5 @x", "erase needs"),

@@ -103,11 +103,11 @@ def test_empty_or_multiline_notes_and_bad_app_names_are_refused(store, app, text
 def test_a_hand_edited_file_is_trimmed_to_the_caps(store):
     store.path.parent.mkdir(parents=True)
     apps = {f"App {i}": ["ok"] for i in range(MAX_APPS + 3)}
-    apps["App 0"] = ["a", "b\nc", "x" * (MAX_CHARS + 1), 7, "d", "e", "f", "g", "h"]
+    apps["App 0"] = ["a", "b\nc", "x" * (MAX_CHARS + 1), 7] + [f"n{i}" for i in range(MAX_LINES + 3)]
     store.path.write_text(json.dumps({"version": 1, "apps": apps}), encoding="utf-8")
     notes = store.all()
     assert len(notes) == MAX_APPS
-    assert notes["App 0"] == ["a", "d", "e", "f", "g"]
+    assert notes["App 0"] == ["a"] + [f"n{i}" for i in range(MAX_LINES - 1)]
 
 
 def test_a_broken_file_means_no_notes_and_is_never_overwritten(store):
@@ -270,7 +270,7 @@ def test_cli_adds_lists_removes_and_clears_notes(cli, tmp_path):
 def test_cli_names_the_app_as_stored_not_as_typed(cli):
     cli("add", "Mail", MAIL_NOTE)
     code, out, _ = cli("add", "mail.app", "Never send without asking")
-    assert code == 0 and out.strip() == "Mail: 2 of 5 notes"
+    assert code == 0 and out.strip() == f"Mail: 2 of {MAX_LINES} notes"
     code, out, _ = cli("remove", "MAIL")
     assert code == 0 and out.strip() == "removed the notes for Mail"
 
@@ -283,8 +283,8 @@ def test_cli_reports_a_refused_note(cli):
 def test_cli_confirmations_name_the_stored_app(cli):
     # A French Mac reports Mail as Courrier: the notes are kept under the
     # name first written, and later spellings land on it.
-    assert cli("add", "Courrier", MAIL_NOTE)[1] == "Courrier: 1 of 5 notes\n"
-    assert cli("add", "courrier.app", "Reply in French")[1] == "Courrier: 2 of 5 notes\n"
+    assert cli("add", "Courrier", MAIL_NOTE)[1] == f"Courrier: 1 of {MAX_LINES} notes\n"
+    assert cli("add", "courrier.app", "Reply in French")[1] == f"Courrier: 2 of {MAX_LINES} notes\n"
     assert cli("remove", "COURRIER")[1] == "removed the notes for Courrier\n"
 
 
@@ -407,7 +407,7 @@ def test_cli_hints_when_macos_shows_the_app_under_another_name(cli, monkeypatch)
 
     monkeypatch.setattr(cli_module, "_running_apps", lambda: [("Mail.app", "Courrier"), ("Safari.app", "Safari")])
     code, out, err = cli("add", "Mail", MAIL_NOTE)
-    assert code == 0 and out == "Mail: 1 of 5 notes\n"
+    assert code == 0 and out == f"Mail: 1 of {MAX_LINES} notes\n"
     assert 'macOS shows this app as "Courrier"' in err and 'sayclick notes add "Courrier"' in err
     assert cli("add", "Safari", "Use private windows")[2] == ""  # shown as typed: no hint
     assert cli("add", "Courrier", MAIL_NOTE)[2] == ""

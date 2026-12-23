@@ -48,7 +48,7 @@ def _ups(backend):
 
 
 def test_the_limits_are_six_strokes_and_forty_points():
-    assert (MAX_STROKES_PER_TURN, MAX_STROKE_POINTS) == (6, 40)
+    assert (MAX_STROKES_PER_TURN, MAX_STROKE_POINTS) == (24, 200)
 
 
 def test_no_signature_is_offered_as_a_place_to_draw():
@@ -92,7 +92,7 @@ def test_the_seventh_drag_of_a_turn_is_skipped_and_the_run_goes_on():
     told = provider.calls[1]["messages"][1].content
     assert f"more than {MAX_STROKES_PER_TURN} strokes in one turn" in told
     assert "draw the rest now" in told
-    assert any("skipped: more than 6 strokes" in c for c in brain.confirmed)
+    assert any(f"skipped: more than {MAX_STROKES_PER_TURN} strokes" in c for c in brain.confirmed)
 
 
 def test_six_drags_a_turn_all_run_and_the_count_starts_over_each_turn():

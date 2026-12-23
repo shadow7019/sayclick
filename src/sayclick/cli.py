@@ -981,6 +981,7 @@ async def _run_async(args, cfg: Config) -> int:
         confirm=terminal_confirm,
         live=live,
         confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
+        hands_free=cfg.hands_free or getattr(args, "hands_free", False),
         fast_path=cfg.risk_fast_path,
     )
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
@@ -1497,6 +1498,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--no-tap", action="store_true", help="disable the input monitor (dry-run only on Windows)")
     r.add_argument(
         "--no-confirm", action="store_true", help="never ask before sending, deleting, paying or entering credentials"
+    )
+    r.add_argument(
+        "--hands-free",
+        action="store_true",
+        help="opt in to hands-free: routine actions run automatically; "
+        "send/delete/submit/pay/credentials still ask every time",
     )
     r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
     r.set_defaults(func=cmd_run)

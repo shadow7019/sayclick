@@ -147,6 +147,7 @@
         "drive_consent": {"type": "boolean"},
         "capture": {"enum": ["screen", "app"]},
         "confirmations": {"type": "boolean"},
+        "hands_free": {"type": "boolean", "description": "Hands-free opt-in: routine actions run automatically; send/delete/submit/pay/credentials still confirm. Only the owner app may set true; anyone may set false (kill switch)."},
         "platform": {"enum": ["macos", "windows", "linux"], "description": "The keyboard the planner writes for: ctrl shortcuts on windows and linux, cmd on macos. Absent: the brain assumes its own OS."},
         "app_notes": {"type": "boolean"},
         "owner_nonce": {"type": "string", "pattern": "^[A-Za-z0-9]{32,128}$", "description": "Fresh per session, from the app that started the brain only."},
@@ -253,7 +254,22 @@
         "ok": {"type": "boolean"},
         "at": {"type": "number", "description": "Client clock (the session ts clock) when the OS event was posted."},
         "error": {"type": "string"},
-        "observed": {"type": "object"}
+        "observed": {
+          "type": "object",
+          "description": "Verify-after-act observation: what the client saw land. verified/clicked/opened/scrolled/focused/landed false, or typed_chars short of the typed text, turns ok into an unverified_action error in the brain. Never include typed text itself.",
+          "properties": {
+            "via": {"type": "string"},
+            "verified": {"type": "boolean"},
+            "clicked": {"type": "boolean"},
+            "opened": {"type": "boolean"},
+            "scrolled": {"type": "boolean"},
+            "focused": {"type": "boolean"},
+            "landed": {"type": "boolean"},
+            "typed_chars": {"type": "integer", "minimum": 0},
+            "open": {"enum": ["app", "folder", "url", "draft"]},
+            "opened_app": {"type": "string"}
+          }
+        }
       },
       "examples": [{"cmd_id": "0002", "ok": false, "at": 2.5, "error": "stale_target"}]
     },
@@ -382,6 +398,7 @@
         "stt": {"type": ["string", "null"], "description": "speech-to-text spec; the app names its company in the disclosure unless voice_local"},
         "routines": {"type": "boolean", "description": "The brain accepts routines.set from this client."},
         "voice_local": {"type": "boolean", "description": "speech-to-text runs on this Mac (whisper-local); Live is refused"},
+        "hands_free": {"type": "boolean", "description": "hands-free opt-in is on for this session: routine actions run automatically, risky ones still confirm; the app shows it in the menu bar"},
         "owner_proof": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Only to the session that proved the owner token: hex HMAC-SHA256(owner token, \"sayclick owner brain\\n\" + owner_nonce). The app sends nothing else until it checks."}
       },
       "examples": [{"session": "s_1", "brain": "sayclick/0.2", "provider": "fake:demo", "decider": "local", "stt": "off", "voice_local": false}]

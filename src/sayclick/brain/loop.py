@@ -2871,7 +2871,7 @@ class Brain:
         reasons = self._interrupted_reasons()
         took_over = any(r.startswith("user") for r in reasons)
         rejected = "command rejected" in reasons
-        deadline = start + self.cfg.max_seconds
+        deadline = start + self.cfg.max_seconds if self.cfg.max_seconds >= 0 else float('inf')
         if took_over and self.user_idle is not None and self.user_idle() < TAKEOVER_IDLE_S:
             self.print(f"interrupted: waiting for the user to be idle for {TAKEOVER_IDLE_S:g} s")
             while self.user_idle() < TAKEOVER_IDLE_S and not self.killswitch.stopped:
@@ -2938,12 +2938,12 @@ class Brain:
         turn = 0
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
         blip_retried = False  # this turn was already planned again after a model blip
-        while turn < self.cfg.max_turns:
+        while self.cfg.max_turns < 0 or turn < self.cfg.max_turns:
             if self.killswitch.stopped:
                 result.status = "stopped"
                 result.summary = self.killswitch.reason or "stopped"
                 break
-            if self.clock.now() - start > self.cfg.max_seconds:
+            if self.cfg.max_seconds >= 0 and self.clock.now() - start > self.cfg.max_seconds:
                 result.status = "timeout"
                 break
             if self.interrupted.is_set():
@@ -3092,7 +3092,7 @@ class Brain:
                 )
                 if self._after_repeat(changes0, result):
                     break
-                if turn < self.cfg.max_turns:
+                if self.cfg.max_turns < 0 or turn < self.cfg.max_turns:
                     self._done_summary = None
                     continue
                 result.status, result.summary = "unverified", summary
@@ -3112,7 +3112,7 @@ class Brain:
                     "progress: a field that keeps its text may now hold it twice. Check the field and fix it, "
                     "or say what is blocking you. Do not type the same text again."
                 )
-                if turn < self.cfg.max_turns:
+                if self.cfg.max_turns < 0 or turn < self.cfg.max_turns:
                     self._done_summary = None
                     continue
                 result.status, result.summary = "unverified", summary
@@ -3133,7 +3133,7 @@ class Brain:
                     )
                     if self._after_repeat(changes0, result):
                         break
-                    if turn < self.cfg.max_turns:
+                    if self.cfg.max_turns < 0 or turn < self.cfg.max_turns:
                         self._done_summary = None
                         continue
                     result.status, result.summary = "unverified", summary
@@ -3156,7 +3156,7 @@ class Brain:
                     # attempt before a retry, including a skipped last turn.
                     if not self.cfg.dry_run and self._after_repeat(changes0, result):
                         break
-                    if not self.cfg.dry_run and turn < self.cfg.max_turns:
+                    if not self.cfg.dry_run and (self.cfg.max_turns < 0 or turn < self.cfg.max_turns):
                         self.print(f"not done yet: step_done p={p:.2f} < {self.cfg.done_threshold}, continuing")
                         self.feedback.append(
                             f"Verifier thinks the task is not done yet (p={p:.2f}). Check the screen and continue."

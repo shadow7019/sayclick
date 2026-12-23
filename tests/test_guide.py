@@ -56,7 +56,7 @@ def test_point_lines_parse():
     for line, why in [
         ('point 500 18 "x"', "outside screenshot"),
         ("point 40 18 Search box", "optional quoted label"),
-        ('point 40 18 "' + "x" * 121 + '"', "optional quoted label"),
+        ('point 40 18 "' + "x" * 501 + '"', "optional quoted label"),
         ("point 40", "point needs X Y"),
     ]:
         r = parse_line(line, width=W, height=H)

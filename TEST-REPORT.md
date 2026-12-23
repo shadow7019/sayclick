@@ -39,3 +39,13 @@ git remote add origin https://github.com/shadow7019/sayclick.git
 git push -u origin main
 ```
 Commits: import → rebrand → verify-after-act → Mac-only → CLI text → gate/parity fixes.
+
+## Hardening pass (23 Dec 2026, later)
+- **Hands-free opt-in** (off by default): config `hands_free`, `SAYCLICK_HANDS_FREE=1`, CLI `--hands-free`, session.create `hands_free` (owner-only to enable, anyone may disable = kill switch), Swift menu-bar + Settings toggles (textual, unbuilt on Linux), mode echoed in `session.created`. Routine actions auto-run even when the risk score alone crosses the threshold; send/delete/submit/pay/credentials/quit-close/unknown-focus still confirm. Bug found & fixed en route: a high risk score masked the risky-target floor reason, which would have let hands-free wave a Send press through — floor now takes precedence.
+- **Verify-after-act completed (brain/protocol):** `observed` schema in protocol JSON; malformed observations fail closed; `opened/scrolled/landed:false` also error. Swift client still must populate observations (textual only here).
+- **Bugs fixed:** bracketed-IPv6 `NO_PROXY` crashed httpx (`InvalidURL`) — sanitized in config load + pooled client; this was 4 of the 5 pre-existing failures. Root-user writable-folder test now skips under uid 0 (code was correct). Speech-cleanup failure did not reproduce.
+- **Limitations removed/raised:** turns default 6/10 → 20/30 and `max_turns=-1` unlimited; `max_seconds` 120 → 600 and negative = no limit; `max_tokens` 600 → 2000; wait cap 10s → 120s; point/open text 200 → 1000 chars; label/draw text 120 → 500; strokes/turn 6 → 24, points 40 → 200; per-app notes 10 apps/5 lines/200 chars → 100/50/2000; pointer presses 2 → 5. Python + Rust caps and lines parity fixture updated together.
+- **Limitations kept, with reason:** type cap 2000 chars (safety-gate scan perf budgets; 8000 broke them); risky-action confirmations, verify-after-act, self-launch gate, egress allowlists, credential protections (safety); Swift app build/signing/DMG and Intel Mac (need a Mac / Apple Developer ID).
+- **Tests:** before (post-rename report): 7,011 passed, 41 skipped, 10 failed (5 then fixed targeted). Final full suite (parallel, 4 workers): **7,032 passed, 42 skipped, 2 failed** — one draw-cap test since fixed and re-run green, one Windows-deny perf test that passes serially (parallel-load flake). New tests: `tests/test_hands_free.py`, `tests/test_hardening_edges.py`.
+- **Artifacts rebuilt:** `sayclick-0.3.0-py3-none-any.whl` 492,863 B sha256 `e5c5c506…086a7`; `sayclick-0.3.0.tar.gz` 965,301 B sha256 `3b7b67eb…def2f2a`. Clean-venv install smoke: `sayclick 0.3.0`, `--hands-free` in help, gate routine=allow / Send=confirm.
+- Not pushed (parent handles push via API helper).

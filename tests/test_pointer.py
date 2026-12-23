@@ -210,7 +210,7 @@ def test_point_line_grammar():
     p = parse_line('point "Click the \\"Apply\\" button"')
     assert isinstance(p, Command) and p.verb == "point" and p.args["text"] == 'Click the "Apply" button'
     assert isinstance(parse_line('point ""'), Rejected)
-    assert isinstance(parse_line('point "' + "x" * 201 + '"'), Rejected)
+    assert isinstance(parse_line('point "' + "x" * 1001 + '"'), Rejected)
     assert parse_line("Point the mouse at the button") is None  # prose
 
 

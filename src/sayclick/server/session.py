@@ -333,6 +333,9 @@ class Session:
         # display.
         self.capture_mode = "screen"
         self.confirmations = getattr(cfg, "confirmations", True)
+        # Hands-free opt-in: persisted in config, owner may enable per
+        # session, anyone may disable (kill switch).
+        self.hands_free = getattr(cfg, "hands_free", False)
         # True when this session presented the owner token of the app that
         # started the brain (Hub.is_owner, public #958). Only the owner may
         # loosen the brain's own settings; others can only tighten them.
@@ -488,6 +491,11 @@ class Session:
             self.confirmations = True  # anyone may ask for confirmations
         elif asked is False and self.owner:
             self.confirmations = False  # only the app that started the brain turns them off
+        hf = data.get("hands_free")
+        if hf is False:
+            self.hands_free = False  # kill switch: anyone may turn it off
+        elif hf is True and self.owner:
+            self.hands_free = True  # only the owner app may opt in
         platform = data.get("platform")
         if platform is not None and platform not in PLATFORMS:
             raise ValueError("invalid platform")
@@ -506,6 +514,8 @@ class Session:
             # Speech-to-text runs on this Mac (whisper-local): the app says
             # "your voice stays on this Mac" only when its brain reports this.
             voice_local=voice_stays_local(self.cfg),
+            # Visible mode: the app shows hands-free in the menu bar.
+            hands_free=self.hands_free,
             **({"routines": True} if "routines" in self.capabilities else {}),
             **({"owner_proof": self.owner_proof} if self.owner_proof else {}),
         )
@@ -1237,7 +1247,7 @@ class Session:
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with asyncio.timeout(self.cfg.max_seconds if self.cfg.max_seconds >= 0 else None):
                 await self.fresh(allow_held=True)
                 self.planning = b
                 try:
@@ -1364,7 +1374,7 @@ class Session:
         b = None
         status = "stopped"
         try:
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with asyncio.timeout(self.cfg.max_seconds if self.cfg.max_seconds >= 0 else None):
                 await self.fresh(allow_held=True)
                 b = self.brain(decider=decider, model=NoModel())
                 # Frames held by the app: the newest is from before the hold.

@@ -116,12 +116,15 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     /// false: the user turned confirmations off; the brain asks only before
     /// quitting an app or closing a window or tab.
     public var confirmations: Bool?
+    /// true: hands-free opt-in — routine actions run automatically;
+    /// send/delete/submit/pay/credentials still ask. nil/false: off (default).
+    public var hands_free: Bool?
     /// Optional features this client implements: "ax.query", "live", "voice.out",
     /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames).
     public var capabilities: [String]?
 
     public init(client: String = Sayclick.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
-                capture: CaptureMode = .defaultMode, confirmations: Bool = true,
+                capture: CaptureMode = .defaultMode, confirmations: Bool = true, handsFree: Bool = false,
                 capabilities: [String]? = Sayclick.capabilities) {
         self.client = client
         self.displays = displays
@@ -131,6 +134,7 @@ public struct SessionCreate: Codable, Equatable, Sendable {
         self.target_app = targetApp
         self.capture = capture.rawValue
         self.confirmations = confirmations ? nil : false
+        self.hands_free = handsFree ? true : nil
         self.capabilities = capabilities
     }
 }

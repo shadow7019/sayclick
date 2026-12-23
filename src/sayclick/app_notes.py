@@ -32,9 +32,9 @@ LOCK_WAIT_S = 10.0  # how long a writer waits for another one on Windows
 SHARING_RETRY_S = (0.001, 0.004, 0.016, 0.032, 0.064)
 
 FILE_NAME = "app-notes.json"
-MAX_APPS = 10
-MAX_LINES = 5  # per app
-MAX_CHARS = 200  # per line
+MAX_APPS = 100
+MAX_LINES = 50  # per app
+MAX_CHARS = 2_000  # per line
 MAX_APP_NAME = 256
 
 

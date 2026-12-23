@@ -8,7 +8,7 @@ from typing import Any, AsyncIterator
 
 import httpx
 
-from ..config import _is_loopback
+from ..config import _is_loopback, sanitize_proxy_env
 from ..redact import redact_provider_text
 from .base import ProviderError, StreamTiming, parse_retry_after
 
@@ -47,6 +47,7 @@ def _origin(url: str) -> str:
 
 def client(base_url: str = "") -> httpx.AsyncClient:
     """One pooled client per base URL and event loop so TLS sessions are reused."""
+    sanitize_proxy_env()
     loop = asyncio.get_running_loop()
     entry = _clients.get(base_url)
     if entry is None or entry[0] is not loop or entry[1].is_closed:

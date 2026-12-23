@@ -38,6 +38,14 @@ word, a credential, payment, identity or recovery stem in any language of
 the lists, digits, or a script it does not cover). The name floor must be
 empty too. Everything else takes the normal path.
 
+`hands_free=True` (explicit user opt-in, off by default) is the middle
+mode: routine actions run automatically even when the decider's risk score
+alone crosses the threshold, but anything the rules or the name floor
+identify as risky — send, delete, submit, pay, credentials, quit/close,
+Return where it may send, an unknown focused element — still asks, every
+time. Deny rules and `force` verdicts are unchanged. Turning hands-free
+off (kill switch) restores confirm-everything-risky immediately.
+
 `confirmations=False` (the user turned confirmations off) turns every
 `confirm` into `allow`, except for credentials, signatures and payments
 (`always_ask`): typing into a password or sign-in field, pressing a sign-in,
@@ -2305,6 +2313,7 @@ class SafetyGate:
         confirm: Callable[[Command, Verdict], Awaitable[bool]] | None = None,
         live: bool = False,
         confirmations: bool = True,
+        hands_free: bool = False,
         platform: str | None = None,
         fast_path: bool = True,
     ):
@@ -2320,6 +2329,9 @@ class SafetyGate:
         self.confirm = confirm
         self.live = live
         self.confirmations = confirmations
+        # Hands-free opt-in (off by default): routine actions auto-run;
+        # rule/floor/force-identified risky actions still confirm.
+        self.hands_free = hands_free
         self.held: set[str] = set()
         # Typed since the last Return (TYPED_LINE_CAP); updated in finalize.
         # The server gives every gate of a session the session's record.
@@ -2753,21 +2765,29 @@ class SafetyGate:
                 # No usable score (a broken decider, see risk()): ask rather
                 # than read nothing as "no risk".
                 v = Verdict("confirm", f"no usable risk score: {backend}", None, ms, backend)
-            elif score >= self.threshold:
-                v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend)
             elif floor:
-                # Floor: the decider's score varies from call to call. Live, the
+                # Floor first, before the score: the reason must name the
+                # risky target, or hands-free (which auto-runs score-only
+                # confirms) would wave a Send/Delete press through. The
+                # decider's score varies from call to call. Live, the
                 # same press on button "Delete selected" scored 0.93, 0.70 and
                 # 0.36, and at 0.36 a report was deleted without asking. A
                 # target whose own name says send, submit, delete, pay or
                 # credentials always asks, whatever the score.
                 v = Verdict("confirm", floor, score, ms, backend)
+            elif score >= self.threshold:
+                v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend)
             else:
                 v = Verdict("allow", "", score, ms, backend)
         return v or Verdict("allow")
 
     async def check(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:
         return await self.finalize(cmd, await self.assess(cmd, frame, context))
+
+    def set_hands_free(self, on: bool) -> None:
+        """Opt in/out of hands-free. Off is the kill switch: the next
+        risky-scored action asks again. Takes effect immediately."""
+        self.hands_free = bool(on)
 
     def ordered_verdict(self, cmd: Command, v: Verdict) -> Verdict:
         # Assessments run concurrently; this runs in command order. A line
@@ -2791,6 +2811,16 @@ class SafetyGate:
             v = Verdict(
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
+        if v.action == "confirm" and self.hands_free and self.confirmations and not v.force:
+            # Hands-free: a confirm raised by the risk score alone (no rule,
+            # no risky target name, no unknown focus) is a routine action —
+            # click/type/scroll/navigate/open — and runs automatically.
+            # Every other confirm reason names a risky action and still asks.
+            if v.reason.startswith("risk ") and v.risk is not None:
+                return Verdict(
+                    "allow", v.reason + " (hands-free: routine action)", v.risk, v.decision_ms, v.backend
+                )
+            return v
         if v.action == "confirm" and not self.confirmations and not v.force:
             closes = self.closes(cmd)
             if closes:

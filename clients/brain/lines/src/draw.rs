@@ -52,8 +52,8 @@ pub const ELEMENT_SHAPES: &[&str] = &[
     "card",
     "answer",
 ];
-pub const MAX_LABEL: usize = 120;
-pub const MAX_TEXT: usize = 120;
+pub const MAX_LABEL: usize = 500;
+pub const MAX_TEXT: usize = 500;
 pub const MAX_CARD: usize = 600;
 pub const MAX_ANSWER: usize = 4000;
 pub const MAX_STROKE_POINTS: usize = 48;

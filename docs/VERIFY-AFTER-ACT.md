@@ -6,14 +6,17 @@ was typed) is the failure class this closes.
 
 ## Brain side (implemented)
 `sayclick.server.dispatch.verification_error` inspects the client's ack
-`observed` object. `verified: false`, a `typed_chars` count short of the
-`type`/`el_type` text, or `clicked: false` on a click turns an `ok: true`
-ack into an `unverified_action` error, so the planner replans instead of
-believing a blind success. Existing brain checks already refuse "done"
-when the last action changed nothing on screen.
+`observed` object (schema in `protocol/sayclick-protocol.v1.json`).
+`verified: false`, a `typed_chars` count short of the `type`/`el_type`
+text, `clicked: false`, `opened: false`, `scrolled: false` or
+`landed: false` turns an `ok: true` ack into an `unverified_action`
+error, so the planner replans instead of believing a blind success.
+Malformed observations (wrong types, negative counts) fail closed the
+same way. Existing brain checks already refuse "done" when the last
+action changed nothing on screen.
 
 ## Client side (next)
-Each client (macOS Swift, Windows, Linux) should populate `observed`:
+The macOS Swift client should populate `observed` (Sayclick is Mac-only):
 - after typing: re-read the focused element's value/selection and report
   `typed_chars` actually present (never the text itself);
 - after clicking: report `clicked` from the accessibility/UIA/AT-SPI

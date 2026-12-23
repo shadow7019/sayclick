@@ -95,6 +95,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_timeout_s",
         "risk_fast_path",
         "confirmations",
+        "hands_free",
         "drive_allowed",
         "pointer",
         "dexter_url",
@@ -144,6 +145,22 @@ def _is_loopback(host: str | None) -> bool:
     return ip.is_loopback
 
 
+def sanitize_proxy_env() -> None:
+    """Make NO_PROXY/no_proxy safe for httpx: entries like `[::1]` (valid in
+    some tools' syntax) crash httpx's URL parser with InvalidURL. Strip the
+    brackets from IPv6 entries in place; leave everything else untouched."""
+    for name in ("NO_PROXY", "no_proxy"):
+        raw = os.environ.get(name)
+        if not raw or "[" not in raw:
+            continue
+        fixed = ",".join(
+            part.strip().strip("[]") if part.strip().startswith("[") else part
+            for part in raw.split(",")
+        )
+        if fixed != raw:
+            os.environ[name] = fixed
+
+
 def ws_proxy(url: str) -> bool | None:
     """`proxy=` for websockets' connect: None (direct) for a loopback host, so
     a local server never sends its key and frames through a proxy (as the
@@ -179,8 +196,8 @@ def check_base_url(vendor: str, url: str) -> None:
 # Turn limits when the user has not set max_turns. Drive tasks often need
 # more than six turns: 4 of 14 real Drive runs stopped at 6 before finishing.
 # The repeat detector and Esc twice still stop a run that goes nowhere.
-DEFAULT_MAX_TURNS = 6
-DRIVE_MAX_TURNS = 10
+DEFAULT_MAX_TURNS = 20
+DRIVE_MAX_TURNS = 30
 
 
 @dataclass
@@ -201,11 +218,14 @@ class Config:
 
     # brain
     # 0: the mode's default, DRIVE_MAX_TURNS in Drive (and a live terminal
-    # run), DEFAULT_MAX_TURNS otherwise. Any other value, from the config
+    # run), DEFAULT_MAX_TURNS otherwise. Any positive value, from the config
     # file, SAYCLICK_MAX_TURNS or --max-turns, is used in every mode.
+    # -1: no turn limit (the repeat detector, kill switch and max_seconds
+    # still stop a run that goes nowhere).
     max_turns: int = 0
-    max_seconds: float = 120.0
-    max_tokens: int = 600
+    # Wall-clock budget per run; negative: no time limit (0 times out at once).
+    max_seconds: float = 600.0
+    max_tokens: int = 2000
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
@@ -225,6 +245,13 @@ class Config:
     # that started this brain can turn it off per session (session.create
     # `confirmations: false`); other clients can only turn it on.
     confirmations: bool = True
+    # Hands-free opt-in (off by default): routine actions (click, type,
+    # scroll, navigate, open app) run automatically even when the risk
+    # score alone crosses the threshold; send/delete/submit/pay/credentials
+    # and quit/close still ask every time. Persisted here so the choice
+    # survives restarts; the app's menu-bar toggle writes it. A cloned
+    # repo's ./sayclick.toml may not turn it on (CWD_CONFIG_UNTRUSTED).
+    hands_free: bool = False
     # Providers and deciders an MCP caller (sayclick_run_task) or the client's
     # live.start may choose besides `provider`, `decider` and `live_provider`
     # (safety/egress.py). Local ones are always allowed. An entry without a
@@ -243,7 +270,7 @@ class Config:
     dexter_url: str = ""
     pointer_max_seconds: float = 20.0
     # When the screen does not show the effect, Dexter presses again. Cap it.
-    pointer_max_presses: int = 2
+    pointer_max_presses: int = 5
     # "x0,y0,x1,y1" in frame pixels (with a target app the frame is the app
     # crop, so these are crop-relative): refuse any frame lit outside this box
     # (privacy.check). For benches and tests against one fixture app.
@@ -355,8 +382,8 @@ class Config:
         """The turn limit for a run in `mode` (dry-run, background, drive,
         guide). The user's own max_turns wins; otherwise Drive gets more
         turns than the other modes."""
-        if self.max_turns > 0:
-            return self.max_turns
+        if self.max_turns != 0:
+            return self.max_turns  # positive cap, or -1 for unlimited
         return DRIVE_MAX_TURNS if mode == "drive" else DEFAULT_MAX_TURNS
 
     def public_dict(self) -> dict[str, Any]:
@@ -544,6 +571,7 @@ def load_config(
     """Built-in defaults, then the config files, the environment and
     `overrides`. `app_provider` is the planner the app chose (`serve
     --app-provider`): see `_app_provider`."""
+    sanitize_proxy_env()
     cfg = Config()
     named: set[str] = set()
     paths = [Path(path).expanduser()] if path is not None else CONFIG_PATHS
@@ -599,9 +627,9 @@ def load_config(
         raise ConfigError(
             f"ring_size must be between 1 and {sys.maxsize} (check SAYCLICK_RING_SIZE or the config file)"
         )
-    if cfg.max_turns < 0:
+    if cfg.max_turns < -1:
         raise ConfigError(
-            "max_turns must be 0 (the mode's default) or more "
+            "max_turns must be -1 (unlimited), 0 (the mode's default) or more "
             "(check --max-turns, SAYCLICK_MAX_TURNS or the config file)"
         )
     if cfg.frames_per_turn < 1:

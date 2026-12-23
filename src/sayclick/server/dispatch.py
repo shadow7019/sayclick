@@ -136,6 +136,7 @@ class WireGate(SafetyGate):
             # first unless the user turned confirmations off in the app.
             mode=cfg.risk_check if not live else "mutating",
             confirmations=getattr(session, "confirmations", True),
+            hands_free=getattr(session, "hands_free", False),
             platform=getattr(session, "platform", None),
             fast_path=cfg.risk_fast_path,
         )
@@ -272,15 +273,28 @@ def verification_error(cmd: Command, observed) -> str | None:
     `observed` (see docs/VERIFY-AFTER-ACT.md)."""
     if not isinstance(observed, dict):
         return None
+    # Malformed observations are not proof: a client that reports nonsense
+    # types has not verified anything, so fail closed like verified:false.
+    for field in ("verified", "clicked", "opened", "scrolled", "focused"):
+        if field in observed and not isinstance(observed[field], bool):
+            return f"unverified_action: malformed observation {field}={observed[field]!r}"
     if observed.get("verified") is False:
         return "unverified_action: the client could not verify the action took effect"
     if cmd.verb in ("type", "el_type"):
         typed = observed.get("typed_chars")
         want = len(cmd.args.get("text", ""))
-        if isinstance(typed, int) and not isinstance(typed, bool) and typed < want:
+        if typed is not None and (not isinstance(typed, int) or isinstance(typed, bool) or typed < 0):
+            return f"unverified_action: malformed observation typed_chars={typed!r}"
+        if isinstance(typed, int) and typed < want:
             return f"unverified_action: only {typed} of {want} characters were typed"
     if cmd.verb in ("click", "double", "el_press") and observed.get("clicked") is False:
         return "unverified_action: the client reports the click did not land"
+    if cmd.verb == "open" and observed.get("opened") is False:
+        return "unverified_action: the client reports nothing opened"
+    if cmd.verb == "scroll" and observed.get("scrolled") is False:
+        return "unverified_action: the client reports the scroll did not move anything"
+    if cmd.verb in ("drag", "hold", "release") and observed.get("landed") is False:
+        return "unverified_action: the client reports the pointer action did not land"
     return None
 
 

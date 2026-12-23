@@ -6,6 +6,7 @@ import asyncio
 import json
 
 from sayclick.providers.fake import FakeProvider
+from sayclick.commands import MAX_TYPE_CHARS
 from sayclick.server.session import MAX_MEMORY_CHARS, MEMORY_END, MEMORY_START, insert_text, memory_hint
 
 from test_server import ack, client, send, until
@@ -328,16 +329,16 @@ def test_reactivation_keeps_the_original_origin(monkeypatch):
 
 
 def test_insert_limit_matches_the_app():
-    # The app caps Insert at 2000 Unicode scalars (Python code points): exactly
-    # that is accepted, one more is refused.
+    # Insert caps at MAX_TYPE_CHARS Unicode scalars (Python code points):
+    # exactly that is accepted, one more is refused.
     thumb = "\U0001f44d\U0001f3fd"  # 1 grapheme, 2 code points
-    assert len(insert_text(thumb * 1000)) == 2000
+    assert len(insert_text(thumb * (MAX_TYPE_CHARS // 2))) == MAX_TYPE_CHARS
 
     async def run():
         async with client() as (ws, s):
-            await send(ws, "answer.insert", text=thumb * 1000 + "x")
+            await send(ws, "answer.insert", text=thumb * (MAX_TYPE_CHARS // 2) + "x")
             await until(ws, "error", code="bad_event")
-            await send(ws, "answer.insert", text=thumb * 1000)
+            await send(ws, "answer.insert", text=thumb * (MAX_TYPE_CHARS // 2))
             c = (await until(ws, "computer.commands"))["cmds"][0]
             await ack(ws, c)
             assert await s.job == [c["line"] + " (ok)"]

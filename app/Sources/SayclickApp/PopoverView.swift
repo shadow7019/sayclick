@@ -249,6 +249,20 @@ struct PopoverView: View {
     var mode: some View {
         VStack(alignment: .leading, spacing: 7) {
             liveToggle.padding(.bottom, 3)
+            // Hands-free opt-in, visible in the menu bar; off = kill switch.
+            HStack(spacing: 8) {
+                Circle().fill(state.handsFree ? P.canopy : P.ink3).frame(width: 6, height: 6)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Hands-free").font(T.label).foregroundStyle(P.ink)
+                    Text(state.handsFree ? "Routine actions run automatically; risky ones still ask" : "Ask before risky actions")
+                        .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
+                }
+                Spacer()
+                Toggle("", isOn: $state.handsFree)
+                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                    .accessibilityLabel("Hands-free mode")
+            }
+            .padding(.bottom, 3)
             ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent)
             Text(BrainLaunch.provider(named: state.provider).scripted && state.mode != .guide
                  ? "The Demo model always runs as a dry run (or Guide): it plans and clicks nothing."

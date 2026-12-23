@@ -93,8 +93,8 @@ POINTER = {"move", "click", "double", "drag", "scroll", "inspect"}
 # mouse` ... `release mouse` path), and at most this many `move` points while
 # the button is held. Past either, the rest of the turn is skipped (a release
 # that lets go of a held button still runs) and the model goes on next turn.
-MAX_STROKES_PER_TURN = 6
-MAX_STROKE_POINTS = 40
+MAX_STROKES_PER_TURN = 24
+MAX_STROKE_POINTS = 200
 # Rectangles of the screenshot: X Y W H.
 RECT_VERBS = {"inspect", "highlight", "copy"}
 # Guide mode shows, it never acts: `point X Y` (point_at), `point #N`
@@ -109,12 +109,12 @@ COORD_VERBS = POINTER | {"point_at", "circle", "arrow", "highlight", "copy"}
 # it is listed here.
 GUIDE_VERBS = {"say", "done", "note", "task", "wait", "inspect"} | SHOW_VERBS
 STRING_VERBS = {"type", "say", "done", "note", "point", "open"}
-MAX_WAIT_MS = 10_000
+MAX_WAIT_MS = 120_000
 MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
-MAX_TYPE_CHARS = 2_000
-MAX_POINT_CHARS = 200
-MAX_OPEN_CHARS = 200
-MAX_LABEL_CHARS = 120
+MAX_TYPE_CHARS = 2_000  # gate scans typed text; perf budgets in tests/test_safety_tasks_capture.py
+MAX_POINT_CHARS = 1_000
+MAX_OPEN_CHARS = 1_000
+MAX_LABEL_CHARS = 500
 MAX_ELEMENT_ID = 100_000
 _ELEMENT = re.compile(r"#(\d{1,6})\b(.*)$", re.S)
 

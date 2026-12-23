@@ -222,7 +222,7 @@ def test_grid_denormalize_points_and_bounds():
         ("key_down", {"key": "Shift_L"}, ["hold shift"]),
         ("key_up", {"key": "Shift_L"}, ["release shift"]),
         ("wait", {"seconds": 1.5}, ["wait 1500"]),
-        ("wait", {"seconds": 99}, ["wait 10000"]),
+        ("wait", {"seconds": 999}, ["wait 120000"]),
         ("wait_5_seconds", {}, ["wait 5000"]),
     ],
 )
