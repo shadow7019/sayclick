@@ -26,5 +26,5 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check -q pytest
           python -m pip install --disable-pip-version-check -q -e ".[dev]" 2>&1 | tail -2
-          python -m pytest -p no:cacheprovider -x -s 2>&1 | tail -45
+          python -m pytest -p no:cacheprovider -s 2>&1 | grep -E "DBG|FAILED|passed|failed|======" | tail -60
           echo "diag-done"
