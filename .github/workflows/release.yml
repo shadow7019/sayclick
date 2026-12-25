@@ -197,7 +197,16 @@ jobs:
       - name: SBOM (SPDX, from the dependency graph)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/dependency-graph/sbom" --jq .sbom > dist/sayclick-sbom.spdx.json
+        # Best effort: the endpoint 404s while the repo's dependency graph is
+        # disabled, and a release must not die for an optional inventory file.
+        # release_files.py treats the SBOM as allowed but not required.
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/dependency-graph/sbom" --jq .sbom > dist/sayclick-sbom.spdx.json; then
+            echo "SBOM written (SPDX)"
+          else
+            rm -f dist/sayclick-sbom.spdx.json
+            echo "::notice::no SBOM in this release: enable the repo's dependency graph (Settings, Code security)"
+          fi
       - name: SHA256SUMS
         working-directory: dist
         run: |
