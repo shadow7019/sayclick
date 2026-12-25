@@ -78,7 +78,7 @@ pub const CLIENT_TO_BRAIN: [&str; 19] = [
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 15] = [
+pub const BRAIN_TO_CLIENT: [&str; 17] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -94,6 +94,9 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
     ev::LIVE_TRANSCRIPT,
     ev::LIVE_ACTIVITY,
     ev::AX_QUERY,
+    // The daily allowance (usage.py): the skeleton logs these and moves on.
+    "usage.notice",
+    "usage.limit",
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
@@ -193,6 +196,10 @@ pub struct SessionCreate {
     /// macos, windows or linux; absent: the brain assumes its own OS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
+    /// Action speed: the pause before each pointer/typing command so the user
+    /// can follow ("fast" = none, the default; "balanced", "deliberate").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pace: Option<String>,
     /// The owner proof of a client whose launcher started the brain: a
     /// fresh nonce and HMAC-SHA256(token, "sayclick owner app\n" + nonce).
     #[serde(default, skip_serializing_if = "Option::is_none")]

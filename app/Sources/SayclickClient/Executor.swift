@@ -38,8 +38,17 @@ public struct ExecOutcome: Sendable {
     }
 
     public var observedJSON: JSONValue {
+        // The protocol types the observation fields natively: booleans and
+        // typed_chars an integer. The brain fails closed on other types
+        // (docs/VERIFY-AFTER-ACT.md), so the schema's fields are coerced out
+        // of their string forms here; every other fact stays a string.
+        let bools: Set<String> = ["verified", "clicked", "opened", "scrolled", "focused", "landed"]
         var o: [String: JSONValue] = ["via": .string(via)]
-        for (k, v) in observed { o[k] = .string(v) }
+        for (k, v) in observed {
+            if bools.contains(k), v == "true" || v == "false" { o[k] = .bool(v == "true") }
+            else if k == "typed_chars", let n = Int(v), n >= 0 { o[k] = .number(Double(n)) }
+            else { o[k] = .string(v) }
+        }
         return .object(o)
     }
 }
@@ -477,7 +486,10 @@ public final class Executor {
             return fail("\(error)")
         }
         var observed: [String: String] = ["pid": String(pid)]
-        if let f = app.focused { observed.merge(f.summary.mapValues { $0 }, uniquingKeysWith: { a, _ in a }) }
+        if let f = app.focused {
+            // The focused field's facts ride along, never its text (protocol).
+            observed.merge(f.summary.filter { $0.key != "value" }, uniquingKeysWith: { a, _ in a })
+        }
         return ExecOutcome(ok: true, via: planned.isEmpty ? "noop" : "pid-events", postedAt: t, observed: observed, planned: planned, cursor: cursor)
     }
 
@@ -589,13 +601,25 @@ public final class Executor {
             return ExecOutcome(ok: false, error: "replacement_unverified", via: "none")
         }
         return ExecOutcome(ok: true, via: attribute == kAXSelectedTextAttribute ? "ax-insert" : "ax-value",
-                           postedAt: t, observed: field.summary(), planned: planned)
+                           postedAt: t, observed: Self.typeObserved(field, chars: field.readValue()?.count ?? 0),
+                           planned: planned)
     }
 
     static func normalizeAXText(_ s: String) -> String {
         s.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .replacingOccurrences(of: "\u{00A0}", with: " ")
+    }
+
+    /// Observations for a verified typing: the field's facts plus how many
+    /// characters the field now holds — never the text itself (the protocol
+    /// forbids typed text in `observed`; the brain counts it against the
+    /// planned text to catch short typing, docs/VERIFY-AFTER-ACT.md).
+    static func typeObserved(_ field: AXTextField, chars: Int) -> [String: String] {
+        var obs = field.summary()
+        obs.removeValue(forKey: "value")
+        if !field.isSecure { obs["typed_chars"] = String(chars) }
+        return obs
     }
 
     static func occurrenceCount(of needle: String, in haystack: String) -> Int {
@@ -655,9 +679,8 @@ public final class Executor {
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: field.summary(), planned: planned)
             }
             if let after = waitForAXInsert(text, before: before, field: field, requireCountIncrease: false) {
-                var obs = field.summary()
-                obs["value"] = after
-                return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: obs, planned: planned)
+                return ExecOutcome(ok: true, via: "ax-insert", postedAt: t,
+                                   observed: Self.typeObserved(field, chars: after.count), planned: planned)
             }
         }
         // 2) Set the whole value. Empty Chromium/Electron `contenteditable`
@@ -669,9 +692,8 @@ public final class Executor {
                 return ExecOutcome(ok: true, via: "ax-value", postedAt: clock.now(), observed: field.summary(), planned: planned)
             }
             if let after = waitForAXInsert(text, before: before, field: field, requireCountIncrease: true) {
-                var obs = field.summary()
-                obs["value"] = after
-                return ExecOutcome(ok: true, via: "ax-value", postedAt: clock.now(), observed: obs, planned: planned)
+                return ExecOutcome(ok: true, via: "ax-value", postedAt: clock.now(),
+                                   observed: Self.typeObserved(field, chars: after.count), planned: planned)
             }
         }
         return nil

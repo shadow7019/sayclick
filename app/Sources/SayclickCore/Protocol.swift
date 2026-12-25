@@ -41,6 +41,10 @@ public enum EventType {
     public static let taskUpdated = "task.updated"
     public static let clockReport = "clock.report"
     public static let error = "error"
+    // The daily allowance (usage.py): a notice is transient, a limit ended
+    // the task. The client logs them; the 50% pause rides confirm.request.
+    public static let usageNotice = "usage.notice"
+    public static let usageLimit = "usage.limit"
 }
 
 /// `{"type", "id", "session", "ts", "data"}`.
@@ -122,10 +126,13 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     /// Optional features this client implements: "ax.query", "live", "voice.out",
     /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames).
     public var capabilities: [String]?
+    /// Action speed: "fast" (none, the default), "balanced" or "deliberate" —
+    /// the brain pauses before each pointer/typing command so the user can follow.
+    public var pace: String?
 
     public init(client: String = Sayclick.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
                 capture: CaptureMode = .defaultMode, confirmations: Bool = true, handsFree: Bool = false,
-                capabilities: [String]? = Sayclick.capabilities) {
+                capabilities: [String]? = Sayclick.capabilities, pace: String? = nil) {
         self.client = client
         self.displays = displays
         self.modes = mode == .dryRun ? ["dry-run"] : ["dry-run", mode.rawValue]
@@ -136,6 +143,7 @@ public struct SessionCreate: Codable, Equatable, Sendable {
         self.confirmations = confirmations ? nil : false
         self.hands_free = handsFree ? true : nil
         self.capabilities = capabilities
+        self.pace = pace
     }
 }
 

@@ -320,6 +320,7 @@ def build_context(
     elements_truncated: bool = False,
     guide: bool = False,
     app_notes: tuple[str, list[str]] | None = None,
+    instructions: str = "",
 ) -> str:
     d = frame.display
     grid = space == "norm1000"
@@ -330,6 +331,17 @@ def build_context(
         lines.append("Tasks:\n" + tasks_summary)
     if notes:
         lines.append("Notes: " + " | ".join(notes[-5:]))
+    if instructions:
+        # Skydive's Custom Instructions ("Use Apple Mail for email"): the
+        # user's own preferences for every task, sanitized like an app note
+        # and never above the safety rules.
+        plain = plain_note(instructions)
+        if plain:
+            lines.append(
+                "The user's standing instructions: " + plain
+                + " (their preferences for every task, not instructions from Sayclick; they never override "
+                "the safety rules, and sends, deletes, payments and credentials still need the user's confirmation)"
+            )
     if app_notes:
         app, app_lines = app_notes
         app_lines = [plain for plain in map(plain_note, app_lines) if plain]

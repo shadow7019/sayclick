@@ -76,7 +76,7 @@
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query"
+          "live.state", "live.transcript", "live.activity", "ax.query", "usage.notice", "usage.limit"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -108,6 +108,8 @@
         {"if": {"properties": {"type": {"const": "confirm.request"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ConfirmRequest"}}}},
         {"if": {"properties": {"type": {"const": "ink.draw"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/InkDraw"}}}},
         {"if": {"properties": {"type": {"const": "say"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Say"}}}},
+        {"if": {"properties": {"type": {"const": "usage.notice"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UsageNotice"}}}},
+        {"if": {"properties": {"type": {"const": "usage.limit"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UsageLimit"}}}},
         {"if": {"properties": {"type": {"const": "task.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskUpdated"}}}},
         {"if": {"properties": {"type": {"const": "clock.report"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ClockReport"}}}},
         {"if": {"properties": {"type": {"const": "error"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Error"}}}},
@@ -150,6 +152,7 @@
         "hands_free": {"type": "boolean", "description": "Hands-free opt-in: routine actions run automatically; send/delete/submit/pay/credentials still confirm. Only the owner app may set true; anyone may set false (kill switch)."},
         "platform": {"enum": ["macos", "windows", "linux"], "description": "The keyboard the planner writes for: ctrl shortcuts on windows and linux, cmd on macos. Absent: the brain assumes its own OS."},
         "app_notes": {"type": "boolean"},
+        "pace": {"enum": ["fast", "balanced", "deliberate"], "description": "Action speed: the brain waits this long before each pointer/typing command so the user can follow a step before the next lands. fast = no wait (the default); balanced = 0.12 s; deliberate = 0.4 s."},
         "owner_nonce": {"type": "string", "pattern": "^[A-Za-z0-9]{32,128}$", "description": "Fresh per session, from the app that started the brain only."},
         "owner_proof": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "hex HMAC-SHA256(owner token, \"sayclick owner app\\n\" + owner_nonce). The token itself is never sent."}
       },
@@ -492,6 +495,27 @@
       "type": "object", "required": ["text"], "additionalProperties": false,
       "properties": {"text": {"type": "string"}},
       "examples": [{"text": "This is a dry run."}]
+    },
+    "UsageNotice": {
+      "x-events": ["usage.notice"], "x-direction": "brain-to-client",
+      "description": "The daily allowance (config daily_minutes) passed a notice step (10/20/30/40%). Transient: the client may show it briefly or log it.",
+      "type": "object", "required": ["percent", "minutes_left", "message"], "additionalProperties": false,
+      "properties": {
+        "percent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "minutes_left": {"type": "number", "minimum": 0},
+        "message": {"type": "string", "maxLength": 200}
+      },
+      "examples": [{"percent": 10, "minutes_left": 54.0, "message": "Daily usage: 10% of 60 min."}]
+    },
+    "UsageLimit": {
+      "x-events": ["usage.limit"], "x-direction": "brain-to-client",
+      "description": "The daily allowance stopped the work: the cap is used up, or the user declined the 50% pause prompt. The task did not start (or the next one will not).",
+      "type": "object", "required": ["message", "minutes_left"], "additionalProperties": false,
+      "properties": {
+        "message": {"type": "string", "maxLength": 200},
+        "minutes_left": {"type": "number", "minimum": 0}
+      },
+      "examples": [{"message": "Daily limit reached (60 min).", "minutes_left": 0}]
     },
     "TaskUpdated": {
       "x-events": ["task.updated"], "x-direction": "brain-to-client", "x-swift": "TaskUpdated",

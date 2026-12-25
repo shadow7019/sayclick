@@ -128,6 +128,10 @@ flowchart LR
     U[You: Esc twice,<br/>mouse or keyboard] -.->|stop or pause| E
 ```
 
+A study of how OpenAI's Skydive works — its live-screen architecture, its
+reasoning loop, its safety and metering — and function-by-function where
+Sayclick implements the same behavior: [docs/skydive-study.md](docs/skydive-study.md).
+
 ## Features
 
 <p align="center">
@@ -151,6 +155,9 @@ flowchart LR
 - **Speak your language.** `--stt-language es` (or fr, de, pt-BR, ar, hi, zh, ja, ko, ru ...) goes to speech-to-text and tells the planner how to read you; commands stay English.
 - **Instant commands, no model.** "Scroll down", "next tab", "zoom in", "press cmd+t", "click", "type hello", "open Safari", and "again" or "a little more" after a scroll run in about a millisecond with no model call and no key, through the same safety gate and mode as everything else. Anything else goes to the model. See [Command grammar](#command-grammar).
 - **Commands run as they stream.** The planner writes one command per line (`click`, `type`, `press`, `drag`, `scroll`, ...) and each line runs the moment it is complete.
+- **Action speed.** Skydive's Deliberate / Balanced / Fast dial: the brain can pause before each pointer/typing command so you can watch a step land. Pick one in `session.create` (`pace`), or `--pace deliberate` on the command line; fast (no pause) is the default.
+- **A daily allowance, in your hands.** `daily_minutes = 60` in your config caps agent working time per day: a notice at 10/20/30/40%, a pause to ask at 50%, and no new task past 100% — Skydive's caps, but for your own key, kept in one file in your data folder, off by default.
+- **Standing instructions.** `instructions = "Use Apple Mail for email"` in your config (Skydive's Custom Instructions): your preferences reach the model with every task, sanitized to one plain line and never above the safety rules.
 - **Fast decision model.** Bounded questions (is this speech for me, is the step done, is this action risky, is the plan stale) go to a typed decision backend: OpenAI Decisions, structured output from any provider, TypeSafe, or an offline heuristic.
 - **Realtime and computer-use models.** OpenAI Realtime, Gemini Live and Gemini Computer Use are supported providers.
 - **Live mode (preview).** An always-on voice and screen session: one realtime model hears you, watches the screen and acts through tools while you talk. See [Live mode](#live-mode-preview).

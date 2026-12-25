@@ -44,7 +44,8 @@ from ..typed_text import remember as remember_typed
 from ..typed_text import scrub as scrub_typed
 from ..elements import ElementStore
 from ..types import Frame
-from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
+from ..usage import UsageMeter
+from .dispatch import DryRunOnly, MissingKey, PACE_SPEEDS, SessionBrain, WireGate, WireSink, scripted
 from . import routines
 
 HEADER = struct.Struct(">BdI")
@@ -52,6 +53,11 @@ OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
+# Action speed (Skydive's Deliberate/Balanced/Fast dial): a pause between
+# acting commands so the user can follow each step. Seconds before the brain
+# posts a pointer/typing line; "fast" is today's cadence (no pause), the
+# default. A client picks one in session.create (`pace`). The verbs and the
+# delays live in dispatch.py (session imports dispatch, not the other way).
 # Planners with a local process to start before the first request (Codex's
 # app-server). HTTP providers already reuse one pooled connection.
 WARM_VENDORS = {"chatgpt", "codex"}
@@ -332,6 +338,12 @@ class Session:
         # and cropped). The pointer lane needs "app": it never sees the whole
         # display.
         self.capture_mode = "screen"
+        # Action speed (PACE_SPEEDS): seconds between acting commands. "fast"
+        # posts at once; the client picks deliberate/balanced in session.create.
+        self.pace = "fast"
+        self.pace_sleep = asyncio.sleep  # tests replace this
+        # Daily allowance (usage.py): on only when the user set a cap.
+        self.usage = UsageMeter(cfg.data_dir, getattr(cfg, "daily_minutes", 0.0)) if getattr(cfg, "daily_minutes", 0.0) > 0 else None
         self.confirmations = getattr(cfg, "confirmations", True)
         # Hands-free opt-in: persisted in config, owner may enable per
         # session, anyone may disable (kill switch).
@@ -486,6 +498,11 @@ class Session:
         # Clients from before capture modes limited capture to the target app.
         # ("app" without a target app: the client captures nothing.)
         self.capture_mode = capture or ("app" if self.target_app else "screen")
+        pace = data.get("pace")
+        if pace is not None:
+            if not isinstance(pace, str) or pace not in PACE_SPEEDS:
+                raise ValueError("invalid pace")
+            self.pace = pace
         asked = data.get("confirmations")
         if asked is True:
             self.confirmations = True  # anyone may ask for confirmations
@@ -1034,6 +1051,7 @@ class Session:
                 app_response_timeout_s=cfg.app_response_timeout_s,
                 coordinate_space=cfg.coordinate_space,
                 language=cfg.stt_language,
+                instructions=getattr(cfg, "instructions", ""),
                 guide=guide,
                 platform=self.platform,
                 app_client=not self.local,

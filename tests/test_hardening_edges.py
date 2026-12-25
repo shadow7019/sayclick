@@ -13,10 +13,13 @@ def test_malformed_observation_fails_closed():
 
 
 def test_malformed_typed_chars_fails_closed():
+    """Exact digit strings coerce (clients have stringified the integer);
+    anything else — signs, decimals, bools — is not a count and fails closed."""
     cmd = parse_line('type "hello"')
-    for observed in ({"typed_chars": "5"}, {"typed_chars": -1}, {"typed_chars": True}):
+    for observed in ({"typed_chars": "-1"}, {"typed_chars": "5.0"}, {"typed_chars": -1}, {"typed_chars": True}):
         err = verification_error(cmd, observed)
         assert err and "malformed" in err, observed
+    assert verification_error(cmd, {"typed_chars": "5"}) is None
     assert verification_error(cmd, {"typed_chars": 5}) is None
     assert verification_error(cmd, {"typed_chars": 99}) is None
 

@@ -65,6 +65,10 @@ pub struct SessionCreate {
     pub platform: Option<Platform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_notes: Option<bool>,
+    /// Action speed: the pause before each pointer/typing command so the user
+    /// can follow ("fast" = none, the default; "balanced", "deliberate").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pace: Option<String>,
     /// The app that started the brain proves its owner token with a fresh
     /// nonce and HMAC-SHA256(token, "sayclick owner app\n" + nonce); the
     /// token itself never crosses the socket.

@@ -18,6 +18,7 @@ from typing import TextIO
 
 from . import __version__, app_status
 from .config import Config, ConfigError, load_config, split_spec
+from .server.dispatch import PACE_SPEEDS, PACE_VERBS
 
 DEFAULT_PING_MODELS = {
     "openai": "openai:gpt-6-luna",
@@ -946,6 +947,18 @@ async def _run_async(args, cfg: Config) -> int:
     killswitch = KillSwitch()
     exec_backend = make_input_backend(live)
     executor = Executor(exec_backend, clock, killswitch, live=live)
+    pace = getattr(args, "pace", "fast")
+    if pace != "fast" and live:
+        # Action speed (--pace): let the user watch a step land before the
+        # next one is posted. Dry-run posts nothing, so it never waits.
+        base_execute = executor.execute
+
+        async def paced_execute(cmd, frame):
+            if cmd.verb in PACE_VERBS:
+                await asyncio.sleep(PACE_SPEEDS[pace])
+            return await base_execute(cmd, frame)
+
+        executor.execute = paced_execute
     call_soon = asyncio.get_running_loop().call_soon_threadsafe
 
     def capture_lost() -> None:
@@ -1012,6 +1025,7 @@ async def _run_async(args, cfg: Config) -> int:
             app_response_timeout_s=cfg.app_response_timeout_s,
             coordinate_space=cfg.coordinate_space,
             language=cfg.stt_language,
+            instructions=getattr(cfg, "instructions", ""),
             dry_run=not live,
             show_events=not args.quiet,
         ),
@@ -1506,6 +1520,13 @@ def build_parser() -> argparse.ArgumentParser:
         "send/delete/submit/pay/credentials still ask every time",
     )
     r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
+    r.add_argument(
+        "--pace",
+        choices=sorted(PACE_SPEEDS),
+        default="fast",
+        help="action speed (live only): pause before each pointer/typing command "
+        "so you can follow (fast = none, balanced = 0.12 s, deliberate = 0.4 s)",
+    )
     r.set_defaults(func=cmd_run)
 
     d = sub.add_parser("doctor", help="check permissions, keys and providers")

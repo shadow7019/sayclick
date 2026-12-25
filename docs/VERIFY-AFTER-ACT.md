@@ -12,17 +12,31 @@ text, `clicked: false`, `opened: false`, `scrolled: false` or
 `landed: false` turns an `ok: true` ack into an `unverified_action`
 error, so the planner replans instead of believing a blind success.
 Malformed observations (wrong types, negative counts) fail closed the
-same way. Existing brain checks already refuse "done" when the last
-action changed nothing on screen.
+same way — with one tolerance: clients have sent the schema's booleans
+and integer as their exact string encodings ("true"/"false", digit
+strings), so `native_observed` coerces those and nothing else; any
+other type still fails closed (`tests/test_verify_after_act.py`,
+`tests/test_hardening_edges.py`). Existing brain checks already refuse
+"done" when the last action changed nothing on screen.
 
-## Client side (next)
-The macOS Swift client should populate `observed` (Sayclick is Mac-only):
-- after typing: re-read the focused element's value/selection and report
-  `typed_chars` actually present (never the text itself);
-- after clicking: report `clicked` from the accessibility/UIA/AT-SPI
-  action result, or `verified: false` when it cannot tell;
-- background mode especially: confirm the target app/element still had
-  focus at post time, else report `verified: false`.
+## Client side (macOS, implemented)
+The Swift client reports observations on every ack:
+- after typing (`ax-insert`, `ax-value`, element `replaceSelection`): the
+  insert is verified by an accessibility read-back (`waitForAXInsert`), and
+  the ack reports `typed_chars` — how many characters the field now holds,
+  never the text itself (`Executor.typeObserved`; the protocol forbids typed
+  text in `observed`, so the field's `value` is dropped from the summary);
+- after focusing: `focused`, whether the AX focused element is the target
+  (a native boolean on the wire since `observedJSON` coerces the schema's
+  fields out of their string forms);
+- password (secure) fields: the value is never read back, so no
+  `typed_chars` is claimed for them;
+- background mode: keys go to a process the client named, and the ack
+  carries the pid and the focused element's facts (minus its text).
 
-Until a client reports observations, the brain keeps the old behaviour for
-that client — no false errors, but also no blind trust once reporting lands.
+## Rust clients (Windows/Linux)
+`clients/core` returns `observed` as free-form JSON, so it can send native
+types directly; backends currently report `via` only. Populate `clicked` /
+`typed_chars` there the same way when those backends gain AX/UIA/AT-SPI
+read-backs; until then the brain keeps the old behaviour for them — no
+false errors, but also no blind trust once reporting lands.

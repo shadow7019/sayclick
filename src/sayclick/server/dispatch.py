@@ -1,5 +1,6 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
+import asyncio
 import base64
 import math
 import os
@@ -12,7 +13,7 @@ from .. import draw
 from ..act.quartz import DryRunBackend
 from ..act.events import sync_held
 from ..act.executor import Executor, ExecResult
-from ..brain.loop import STOPPED_BEFORE_SEND, Brain
+from ..brain.loop import STOPPED_BEFORE_SEND, Brain, RunResult
 from ..clock import ActionTiming
 from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
 from ..elements import _clean_text
@@ -264,6 +265,25 @@ def scripted(spec: str | None) -> bool:
     return (spec or "").partition(":")[0].strip().lower() in SCRIPTED_VENDORS
 
 
+def native_observed(observed: dict) -> dict:
+    """The schema's observation types, restored for clients that stringify.
+
+    The protocol types the boolean fields booleans and `typed_chars` a
+    non-negative integer (protocol/sayclick-protocol.v1.json), but clients
+    have sent their exact string encodings ("true"/"false", digit strings).
+    The values are unambiguous, so they are coerced; anything else stays as
+    sent and fails closed in verification_error."""
+    out = {}
+    for k, v in observed.items():
+        if k in OBSERVED_BOOL_FIELDS and v in ("true", "false"):
+            out[k] = v == "true"
+        elif k == "typed_chars" and isinstance(v, str) and v.isascii() and v.isdigit():
+            out[k] = int(v)
+        else:
+            out[k] = v
+    return out
+
+
 def verification_error(cmd: Command, observed) -> str | None:
     """Verify-after-act (Sayclick): a client ack of ok=True is not proof the
     action landed. When the client reports what it observed, a failed or
@@ -273,9 +293,10 @@ def verification_error(cmd: Command, observed) -> str | None:
     `observed` (see docs/VERIFY-AFTER-ACT.md)."""
     if not isinstance(observed, dict):
         return None
+    observed = native_observed(observed)
     # Malformed observations are not proof: a client that reports nonsense
     # types has not verified anything, so fail closed like verified:false.
-    for field in ("verified", "clicked", "opened", "scrolled", "focused"):
+    for field in OBSERVED_BOOL_FIELDS:
         if field in observed and not isinstance(observed[field], bool):
             return f"unverified_action: malformed observation {field}={observed[field]!r}"
     if observed.get("verified") is False:
@@ -317,6 +338,11 @@ class WireSink(Executor):
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")
+        if s.mode != "dry-run" and cmd.verb in PACE_VERBS:
+            # Action speed (session.create `pace`): let the user watch a step
+            # land before the next one is posted. Dry-run posts nothing.
+            if (delay := PACE_SPEEDS.get(getattr(s, "pace", "fast"), 0.0)) > 0.0:
+                await getattr(s, "pace_sleep", asyncio.sleep)(delay)
         if cmd.verb == "say":
             await s.emit("say", text=cmd.args["text"])
         if cmd.verb == "task":
@@ -415,6 +441,18 @@ class WireSink(Executor):
 # the real pointer and keyboard are in play.
 # What a client's `observed.open` may say an `open` opened (docs/PROTOCOL.md).
 OPEN_KINDS = frozenset({"app", "folder", "url", "draft"})
+
+# The observation fields the protocol types as booleans
+# (protocol/sayclick-protocol.v1.json; typed_chars is the integer one).
+OBSERVED_BOOL_FIELDS = ("verified", "clicked", "opened", "scrolled", "focused", "landed")
+
+# Action speed (Skydive's Deliberate/Balanced/Fast dial): seconds to wait
+# before posting each pointer/typing command, so the user can follow a step
+# before the next one lands. "fast" (no pause) is the default; a client picks
+# deliberate/balanced in session.create (`pace`). Dry-run never waits.
+PACE_SPEEDS = {"fast": 0.0, "balanced": 0.12, "deliberate": 0.4}
+PACE_VERBS = {"move", "click", "double", "drag", "scroll", "type", "press", "hold", "release",
+              "el_press", "el_type", "el_focus"}
 
 RECOVERY_HINTS = {
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
@@ -696,9 +734,75 @@ class SessionBrain(Brain):
         return result
 
     async def run(self, task):
+        s = getattr(self.executor, "s", None)
+        meter = getattr(s, "usage", None)
+        if meter is not None:
+            stopped = await self._usage_gate(meter, s)
+            if stopped is not None:
+                await self.report_updates()
+                return stopped
+        start = self.clock.now()
         result = await super().run(task)
+        if meter is not None:
+            # Skydive meters minutes of agent time; so does the allowance.
+            # A user stop, an error or a timeout still counts: the agent ran.
+            meter.add(self.clock.now() - start)
+            await self._usage_notices(meter, s)
         await self.report_updates()
         return result
+
+    async def _usage_gate(self, meter, s):
+        """The daily allowance (usage.py): no new task past 100%; at 50% the
+        first time, ask before starting (confirm.request, which every client
+        shows); a declined ask refuses the rest of the day without asking
+        again. Returns a RunResult when the task must not start."""
+        if meter.exhausted():
+            message = (
+                f"Daily limit reached ({meter.cap_s / 60:.0f} min). "
+                f"Raise daily_minutes in your config, or wait until tomorrow."
+            )
+            await s.emit("usage.limit", message=message, minutes_left=0)
+            return RunResult("stopped", summary=message)
+        if meter.pause_declined():
+            message = (
+                f"Paused: you declined to continue past {meter.ratio() * 100:.0f}% of today's "
+                f"{meter.cap_s / 60:.0f} min. Raise daily_minutes in your config, or wait until tomorrow."
+            )
+            await s.emit("usage.limit", message=message, minutes_left=round(meter.minutes_left(), 1))
+            return RunResult("stopped", summary=message)
+        if meter.pause_needed():
+            meter.mark_pause_asked()
+            key = uuid.uuid4().hex
+            await s.label("Waiting for you")
+            approved = await s.request(
+                key,
+                "confirm.request",
+                60,
+                confirm_id=key,
+                cmd_id=getattr(s, "cmd_id", ""),
+                summary=f"Daily usage at {meter.ratio() * 100:.0f}% "
+                f"({meter.minutes_left():.0f} min left today). Keep going?",
+                countdown_s=60,
+            )
+            await s.label("Working")
+            if approved is not True:
+                meter.mark_pause_declined()
+                message = (
+                    f"Paused at {meter.ratio() * 100:.0f}% of today's {meter.cap_s / 60:.0f} min. "
+                    "Ask again with a new task, or raise daily_minutes in your config."
+                )
+                await s.emit("usage.limit", message=message, minutes_left=round(meter.minutes_left(), 1))
+                return RunResult("stopped", summary=message)
+        return None
+
+    async def _usage_notices(self, meter, s):
+        for step in meter.due_notices():
+            await s.emit(
+                "usage.notice",
+                percent=step,
+                minutes_left=round(meter.minutes_left(), 1),
+                message=f"Daily usage: {step}% of {meter.cap_s / 60:.0f} min.",
+            )
 
     async def raw(self, lines):
         frame = self.ring.newest()

@@ -69,6 +69,8 @@ SAYCLICK_ENVS = {
 # A config file is a page of settings, not a data file: cap what is read so a
 # path that is a device or a runaway file cannot be pulled into memory.
 MAX_CONFIG_BYTES = 1024 * 1024
+# `instructions` is one context line per task; past this it crowds the prompt.
+MAX_INSTRUCTIONS_CHARS = 2_000
 CWD_CONFIG = Path("sayclick.toml")
 CONFIG_PATHS = [
     Path.home() / ".config" / "sayclick" / "config.toml",
@@ -320,6 +322,15 @@ class Config:
     # model only for the app they are written for. False: never sent. A
     # client can turn them off per session (session.create `app_notes: false`).
     app_notes: bool = True
+    # Daily cap on agent working time, in minutes (usage.py): a notice at
+    # 10/20/30/40%, a pause to ask at 50%, and no new task past 100%. 0 (the
+    # default) is off — with your own API key the meter is yours to switch on.
+    daily_minutes: float = 0.0
+    # The user's standing instructions (Skydive's Custom Instructions), e.g.
+    # `instructions = "Use Apple Mail for email"`. Sent to the model with
+    # every task as their preferences; never above the safety rules. Capped
+    # at MAX_INSTRUCTIONS_CHARS.
+    instructions: str = ""
 
     key_envs: dict[str, list[str]] = field(default_factory=lambda: {k: list(v) for k, v in DEFAULT_KEY_ENVS.items()})
     base_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_BASE_URLS))
@@ -622,6 +633,13 @@ def load_config(
         raise ConfigError("data_dir cannot be blank (check SAYCLICK_DATA_DIR or the config file)")
     if not cfg.runs_dir.strip():
         raise ConfigError("runs_dir cannot be blank (check --runs-dir, SAYCLICK_RUNS_DIR or the config file)")
+    if len(cfg.instructions) > MAX_INSTRUCTIONS_CHARS:
+        raise ConfigError(
+            f"instructions cannot be longer than {MAX_INSTRUCTIONS_CHARS} characters "
+            "(check the `instructions` line in the config file)"
+        )
+    if cfg.daily_minutes < 0:
+        raise ConfigError("daily_minutes cannot be negative (check SAYCLICK_DAILY_MINUTES or the config file)")
     # A zero-length deque silently drops every frame. A turn needs at least one.
     if not 1 <= cfg.ring_size <= sys.maxsize:
         raise ConfigError(

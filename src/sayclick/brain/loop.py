@@ -252,6 +252,10 @@ class BrainConfig:
     # The client's OS from session.create: macos, windows or linux. The
     # planner prompt names ctrl shortcuts instead of cmd off macOS.
     platform: str | None = None  # None: the brain's own OS (platforms.py)
+    # The user's standing instructions (config `instructions`), e.g. "Use
+    # Apple Mail for email". Their preferences for every task; never above
+    # the safety rules.
+    instructions: str = ""
     # The client draws every shape, the answer card and ink (capability
     # `draw`). Off: only point and the four v1 ink lines go out; other draw
     # lines are refused here with feedback.
@@ -2097,6 +2101,7 @@ class Brain:
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
+            instructions=self.cfg.instructions,
         )
         context = build_context(**parts)
         # Private hints (the user's memory) and per-app notes reach the model but never the run log.
