@@ -97,8 +97,9 @@ fn client_payloads_fit_the_spec() {
             capabilities: CAPABILITIES.iter().map(|c| c.to_string()).collect(),
             drive_consent: None,
             platform: Some("windows".into()),
+            pace: None,
             owner_nonce: Some("0123456789abcdef".repeat(4)),
-            owner_proof: Some("414478ee5e3b3849c5c20943ae231d5df63f434a806eda17eb925f534425b349".into()),
+            owner_proof: Some("8c47ddd0f57acdb4ba5139c8de3803208390ddabd832b380335a527aafe7df30".into()),
         },
     );
     let platforms: Vec<&str> = s["$defs"]["SessionCreate"]["properties"]["platform"]["enum"]

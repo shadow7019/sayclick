@@ -293,6 +293,7 @@ impl<T: Transport> Client<T> {
             capabilities,
             drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
             platform: self.cfg.platform.clone(),
+            pace: None,
             owner_nonce: None,
             owner_proof: None,
         };

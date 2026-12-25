@@ -60,6 +60,11 @@ pub struct SessionCreate {
     pub capture: Option<Capture>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmations: Option<bool>,
+    /// Hands-free opt-in: routine actions run automatically; send/delete/
+    /// submit/pay/credentials still confirm. Only the owner app may set true;
+    /// anyone may set false (kill switch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hands_free: Option<bool>,
     /// Absent: the brain assumes its own OS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<Platform>,

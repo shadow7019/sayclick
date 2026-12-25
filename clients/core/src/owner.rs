@@ -279,9 +279,11 @@ mod tests {
         assert!(matches(&app, PY_APP) && !matches(&app, &brain) && !matches(&app, "short"));
     }
 
-    // Computed with the brain's own owner_proof (server/__init__.py).
-    const PY_APP: &str = "414478ee5e3b3849c5c20943ae231d5df63f434a806eda17eb925f534425b349";
-    const PY_BRAIN: &str = "7347298f512ba4252d77c5c7b308848cf08b82624d70ba197e0e83f342a32351";
+    // Computed with the brain's own owner_proof (server/__init__.py):
+    // hmac.new(b"t" * 32, b"sayclick owner app\n" + b"n" * 32, sha256), and the
+    // brain role likewise.
+    const PY_APP: &str = "8c47ddd0f57acdb4ba5139c8de3803208390ddabd832b380335a527aafe7df30";
+    const PY_BRAIN: &str = "b3ce1a276322cfe5aa7886dfd3c5c848a8e8f43b8750e8a57180e7c18cd98a14";
 
     #[test]
     fn random_hex_is_fresh_and_long_enough_for_the_brain() {

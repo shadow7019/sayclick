@@ -350,6 +350,11 @@ pub struct SessionCreated {
     /// Speech-to-text runs on this computer. Absent from older brains.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_local: Option<bool>,
+    /// Hands-free opt-in is on for this session: routine actions run
+    /// automatically, risky ones still confirm; the app shows it in the menu
+    /// bar. Absent from older brains.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hands_free: Option<bool>,
     /// The brain's answer to the owner proof: HMAC-SHA256(token,
     /// "sayclick owner brain\n" + nonce). Absent when no proof was asked or
     /// the brain holds no token.
