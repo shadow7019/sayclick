@@ -23,45 +23,46 @@ jobs:
         with:
           python-version: "3.12"
       - name: Probe
-        run: python - <<'PY'
-        import os, pathlib, re, subprocess, tempfile
-        print("os.name:", os.name)
-        print("pytest-style PATH head:", os.environ.get("PATH", "")[:120])
+        run: |
+          python - <<'PY'
+          import os, pathlib, re, subprocess, tempfile
+          print("os.name:", os.name)
+          print("pytest-style PATH head:", os.environ.get("PATH", "")[:120])
 
-        def msys_path_env(path_value: str) -> str:
-            if os.name != "nt":
-                return path_value
-            parts = re.findall(r"[A-Za-z]:[/\\][^;:]*|[^;:]+", path_value)
-            out = []
-            for part in parts:
-                part = part.replace("\\", "/").strip()
-                m = re.match(r"^([A-Za-z]):/(.*)$", part)
-                if m:
-                    part = f"/{m.group(1).lower()}/{m.group(2)}"
-                if part:
-                    out.append(part)
-            return ":".join(out)
+          def msys_path_env(path_value: str) -> str:
+              if os.name != "nt":
+                  return path_value
+              parts = re.findall(r"[A-Za-z]:[/\\][^;:]*|[^;:]+", path_value)
+              out = []
+              for part in parts:
+                  part = part.replace("\\", "/").strip()
+                  m = re.match(r"^([A-Za-z]):/(.*)$", part)
+                  if m:
+                      part = f"/{m.group(1).lower()}/{m.group(2)}"
+                  if part:
+                      out.append(part)
+              return ":".join(out)
 
-        tmp = pathlib.Path(tempfile.mkdtemp())
-        body = '#!/bin/sh\nfor last; do :; done\nmkdir -p "$last/.git"\n'
-        crlf = tmp / "fakebin-crlf"
-        crlf.mkdir()
-        (crlf / "git").write_text(body, encoding="utf-8")            # default: CRLF on Windows
-        (crlf / "git").chmod(0o755)
-        lf = tmp / "fakebin-lf"
-        lf.mkdir()
-        with open(lf / "git", "w", encoding="utf-8", newline="\n") as f:
-            f.write(body)                                             # forced LF
-        (lf / "git").chmod(0o755)
+          tmp = pathlib.Path(tempfile.mkdtemp())
+          body = '#!/bin/sh\nfor last; do :; done\nmkdir -p "$last/.git"\n'
+          crlf = tmp / "fakebin-crlf"
+          crlf.mkdir()
+          (crlf / "git").write_text(body, encoding="utf-8")            # default: CRLF on Windows
+          (crlf / "git").chmod(0o755)
+          lf = tmp / "fakebin-lf"
+          lf.mkdir()
+          with open(lf / "git", "w", encoding="utf-8", newline="\n") as f:
+              f.write(body)                                             # forced LF
+          (lf / "git").chmod(0o755)
 
-        for name, fb in (("crlf", crlf), ("lf", lf)):
-            env = dict(os.environ)
-            env["PATH"] = msys_path_env(str(fb) + ":" + os.environ.get("PATH", ""))
-            print(f"[{name}] PATH as python passes it:", env["PATH"][:160])
-            r = subprocess.run(
-                ["sh", "-c", 'echo "sh sees PATH=$PATH" | head -c 160; echo; command -v git; git --version 2>&1 | head -1; echo rc=$?'],
-                env=env, capture_output=True, text=True, timeout=60,
-            )
-            print(f"[{name}] stdout:", r.stdout.strip()[:400])
-            print(f"[{name}] stderr:", r.stderr.strip()[:200])
-PY
+          for name, fb in (("crlf", crlf), ("lf", lf)):
+              env = dict(os.environ)
+              env["PATH"] = msys_path_env(str(fb) + ":" + os.environ.get("PATH", ""))
+              print(f"[{name}] PATH as python passes it:", env["PATH"][:160])
+              r = subprocess.run(
+                  ["sh", "-c", 'echo "sh PATH=$PATH" | head -c 160; echo; command -v git; git --version 2>&1 | head -1; echo rc=$?'],
+                  env=env, capture_output=True, text=True, timeout=60,
+              )
+              print(f"[{name}] stdout:", r.stdout.strip()[:400])
+              print(f"[{name}] stderr:", r.stderr.strip()[:200])
+          PY
