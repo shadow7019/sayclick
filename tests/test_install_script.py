@@ -258,6 +258,110 @@ def test_missing_release_falls_back_to_source_build_on_macos(tmp_path):
         SAYCLICK_SOURCE_DIR=str(tmp_path / "src"),
         SAYCLICK_REPO_URL="https://example.invalid/sayclick",
     )
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_script_runs_only_from_its_last_line():
+    """A download cut short must run nothing: all work happens in main, called last."""
+    lines = [ln for ln in SCRIPT.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+    assert lines[-1] == 'main "$@"'
+    assert not [ln for ln in lines if "sudo" in ln.split("#")[0]]
+
+
+def test_good_hash_installs_the_app(tmp_path, mac_release):
+    write_sums(mac_release, {DMG: sha256(mac_release / DMG)})
+    dest = tmp_path / "Apps"
+    r = run(tmp_path, mac_release, dest)
+    assert r.returncode == 0, r.stdout + r.stderr
+    plist = dest / "Sayclick.app" / "Contents" / "Info.plist"
+    assert plistlib.loads(plist.read_bytes())["CFBundleVersion"] == "9.9"
+    assert os.access(dest / "Sayclick.app" / "Contents" / "MacOS" / "Sayclick", os.X_OK)
+    assert "Checksum OK" in r.stdout
+    assert not (dest / ".Sayclick.app.installing").exists()
+    assert not mounted(tmp_path) and not leftovers(tmp_path)
+
+
+def test_good_hash_replaces_an_older_install(tmp_path, mac_release):
+    write_sums(mac_release, {DMG: sha256(mac_release / DMG).upper()})  # case of the hex does not matter
+    dest = tmp_path / "Apps"
+    (dest / "Sayclick.app" / "old").mkdir(parents=True)
+    r = run(tmp_path, mac_release, dest)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (dest / "Sayclick.app" / "old").exists()
+    assert (dest / "Sayclick.app" / "Contents" / "Info.plist").exists()
+
+
+@pytest.mark.parametrize("sums", ["bad", "missing", "malformed"])
+def test_bad_or_missing_hash_installs_nothing(tmp_path, mac_release, sums):
+    good = sha256(mac_release / DMG)
+    if sums == "bad":
+        write_sums(mac_release, {DMG: good[:-1] + ("0" if good[-1] != "0" else "1")})
+    elif sums == "missing":
+        write_sums(mac_release, {"Sayclick-other.dmg": good})
+    else:
+        write_sums(mac_release, {DMG: good[:40]})
+    dest = tmp_path / "Apps"
+    r = run(tmp_path, mac_release, dest)
+    assert r.returncode != 0
+    assert "nothing was installed" in r.stderr
+    assert not dest.exists() or not any(dest.iterdir())
+    assert not mounted(tmp_path) and not leftovers(tmp_path)
+
+
+def test_bad_hash_keeps_the_existing_install(tmp_path, mac_release):
+    write_sums(mac_release, {DMG: "0" * 64})
+    dest = tmp_path / "Apps"
+    keep = dest / "Sayclick.app" / "keep"
+    keep.mkdir(parents=True)
+    r = run(tmp_path, mac_release, dest)
+    assert r.returncode != 0 and "checksum mismatch" in r.stderr
+    assert keep.exists() and sorted(p.name for p in dest.iterdir()) == ["Sayclick.app"]
+
+
+def test_missing_release_fails(tmp_path):
+    release = tmp_path / "empty"
+    release.mkdir()
+    dest = tmp_path / "Apps"
+    r = run(tmp_path, release, dest, SAYCLICK_OS="Linux", SAYCLICK_ARCH="x86_64")
+    assert r.returncode != 0 and "could not download" in r.stderr
+    assert not dest.exists()
+
+
+def stub_mac_tools(tmp_path: Path) -> Path:
+    """Fake sw_vers/hdiutil/xcode-select/git/make so the macOS path runs anywhere.
+
+    The git stub creates the clone destination; the make stub creates a tiny
+    app/build/Sayclick.app inside it, like a real `make app` would."""
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir(exist_ok=True)
+    stubs = {
+        "sw_vers": "#!/bin/sh\necho 14.0\n",
+        "hdiutil": "#!/bin/sh\nexit 0\n",
+        "xcode-select": "#!/bin/sh\necho /Library/Developer/CommandLineTools\n",
+        "git": '#!/bin/sh\nfor last; do :; done\nmkdir -p "$last/.git"\n',
+        "make": "#!/bin/sh\nmkdir -p app/build/Sayclick.app/Contents\ntouch app/build/Sayclick.app/Contents/built-from-source\n",
+    }
+    for name, body in stubs.items():
+        p = fakebin / name
+        p.write_text(body, encoding="utf-8")
+        p.chmod(0o755)
+    return fakebin
+
+
+def test_missing_release_falls_back_to_source_build_on_macos(tmp_path):
+    release = tmp_path / "empty"
+    release.mkdir()
+    dest = tmp_path / "Apps"
+    fakebin = stub_mac_tools(tmp_path)
+    r = run(
+        tmp_path,
+        release,
+        dest,
+        SAYCLICK_OS="Darwin",
+        PATH=f"{fakebin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        SAYCLICK_SOURCE_DIR=str(tmp_path / "src"),
+        SAYCLICK_REPO_URL="https://example.invalid/sayclick",
+    )
     if os.name == "nt":  # TEMPORARY diagnostic, removed once the stub lookup is understood
         composed = f"{fakebin}:{os.environ.get('PATH', '/usr/bin:/bin')}"
         converted = msys_path_env(composed)
