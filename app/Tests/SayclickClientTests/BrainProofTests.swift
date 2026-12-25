@@ -10,13 +10,14 @@ import Testing
     static let token = "test-owner-token-" + String(repeating: "0", count: 32)
     final class Box<T> { var value: T; init(_ v: T) { value = v } }
 
-    /// The same vectors as the brain (tests/test_owner_token.py, owner_proof).
+    /// The proof the brain's owner_proof (src/sayclick/server/__init__.py)
+    /// computes for this token and nonce: hex HMAC-SHA256(token, role + nonce).
     @Test func proofsMatchTheBrains() {
         let nonce = String(repeating: "a", count: 64)
         #expect(BrainLaunch.ownerProof(token: Self.token, role: .app, nonce: nonce)
-            == "1b6eb962d95494d4712c796c898066a7626264280b22d8eab4fa4b22c12e4ce3")
+            == "240619254acd6b29dbb2bd2c37e7da71ff4b6208afa4149e02883307f1e8a60d")
         #expect(BrainLaunch.ownerProof(token: Self.token, role: .brain, nonce: nonce)
-            == "02c9bd5550fe1b089e3b6ff2dc02a3ff44b893def12c493848e5d6ac654f0ec0")
+            == "f60f2a42fc05e11c72ebce07fd3ed37a25274db02219c526171cc70bdf849fa4")
         #expect(BrainLaunch.proofsMatch("ab", "ab") && !BrainLaunch.proofsMatch("ab", "ac") && !BrainLaunch.proofsMatch("ab", "abc"))
     }
 
