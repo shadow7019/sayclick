@@ -22,6 +22,28 @@ Sayclick is a voice and screen agent for Mac (macOS 14 or later, Apple silicon; 
 
 > Sayclick is a fork of Freefall by Walid Boulanouar (MIT). It checks its own work: actions are verified before they are reported as done.
 
+## Sayclick in six lines
+
+The whole product, and where you can read about each part:
+
+| You ask, and Sayclick… | Where |
+|---|---|
+| takes **speech or typed text** and turns it into actions on your computer | [Voice in](#features), [Command grammar](#command-grammar) |
+| asks your **permission** before it sees the screen, and names what it sends | [What leaves your computer](#what-leaves-your-computer) |
+| operates the screen **with its own cursor** — clicks, types, scrolls, switches apps | [Drive mode](#the-macos-app), `open "Safari"` in [Command grammar](#command-grammar) |
+| can instead **guide you** — pointing, drawing and writing on an overlay while you do the clicking | [Guide mode](#the-macos-app) |
+| **starts acting before you finish speaking**, from partial transcripts | [Voice in](#features) |
+| and **lets you steer it mid-task by talking over it** | [Steer it mid-task](#features) |
+
+## What's new
+
+- **Steer it mid-task.** Words you speak or type while a task runs reach the running planner at its next step — catch a wrong click with a sentence instead of stopping first. A stop word stops; words that arrive after the last step start as your next task.
+- **Action speed dial.** Deliberate / Balanced / Fast: the brain can pause before each pointer or typing command so you can watch a step land.
+- **A daily allowance, in your hands.** Cap agent working time per day in your config: notices as the cap fills, a pause to ask at 50%, nothing new past 100%.
+- **Standing instructions.** Preferences like "Use Apple Mail for email" reach the model with every task, one plain line, never above the safety rules.
+- **Full-duplex Live voice** (opt-in preview): one realtime model hears you while it talks; talk over it and it stops.
+- **Voice that stays on your Mac**: local Whisper on 127.0.0.1, no redirects, no key, no cloud.
+
 ## Install
 
 > **Security:** the only official downloads are the release assets at [https://github.com/shadow7019/sayclick/releases](https://github.com/shadow7019/sayclick/releases) and the one-line installer from [https://shadow7019.github.io/sayclick](https://shadow7019.github.io/sayclick/) (the `install.sh` command below) or [github.com/shadow7019/sayclick](https://github.com/shadow7019/sayclick). Check each download against the release's `SHA256SUMS` before you install it. Copies of this README elsewhere may point to other files: report a look-alike repo or site in [an issue](https://github.com/shadow7019/sayclick/issues).
@@ -142,29 +164,47 @@ Sayclick implements the same behavior: [docs/skydive-study.md](docs/skydive-stud
   </picture>
 </p>
 
-- **Native macOS app.** A menu-bar app with push to talk (hold the talk shortcut, ⌃Space by default), an on-screen companion that shows where it is about to act, and four input modes: Dry-run, Background (works inside another app while your pointer stays put), Drive, and Guide (explains, points and draws, never acts). See [The macOS app](#the-macos-app).
-- **Spoken replies, off by default.** Answers are written on screen. Turn on Speak replies (Settings > Voice) and every reply is spoken as it arrives, on your Mac with no key and no network. An OpenAI voice is optional. The talk shortcut (⌃Space by default) or Esc stops it at once.
-- **Any model.** One `vendor:model` string picks the planner: OpenAI, Anthropic, Gemini, OpenRouter, Ollama, LM Studio, vLLM or any OpenAI-compatible server. Or your ChatGPT plan, with no API key, through the Codex CLI you already signed in with. No vendor SDKs; every adapter is a thin HTTP client.
-- **The best model by default.** On first launch Sayclick picks the best working model from the public benchmark ([BENCHMARKS.md](BENCHMARKS.md)), one that passed every safety check, and keeps that pick. A model you choose always wins.
-- **Sign in with ChatGPT (Mac).** One click runs the Codex sign-in and switches to your ChatGPT plan, with the usual disclosure first.
-- **Full-duplex Live voice (opt-in).** Google's gemini-live-duplex-1 listens while it talks: talk over it and its voice and running actions stop; say "stop" and the work stops. See [Live mode](#live-mode-preview).
-- **Consent before the first frame on Windows and Linux.** The client names every hosted service that gets your screen and sends nothing until you agree.
-- **Continuous screen.** ScreenCaptureKit capture that only sends changed frames, downscaled and timestamped. Retina and multi-display aware. Hide any app from capture with `--exclude-app <bundle id>`.
-- **Voice in.** Live microphone or a WAV file. Partial transcripts are checked while you speak, and the agent starts as soon as the request is complete.
+### Talk to it, steer it
+
+- **Voice in.** Live microphone or a WAV file. Partial transcripts are checked while you speak, and the agent starts as soon as the request is complete — it acts before you finish talking.
 - **Steer it mid-task.** Skydive's "talk over it": words spoken (or typed) while a task runs reach the running planner as feedback at its next turn — catch a wrong click with a sentence instead of stopping first. A stop word stops; Stop clears the queue; words that arrive after the last turn start as your next task. The companion flashes when words land (`task.steered`).
-- **Voice that stays on your Mac.** `--stt whisper-local` (Settings > Voice > "Voice stays on this Mac") turns speech into text on a local Whisper server on 127.0.0.1; other hosts, redirects and proxies are refused. See [Voice that stays on your Mac](#voice-that-stays-on-your-mac).
-- **Speak your language.** `--stt-language es` (or fr, de, pt-BR, ar, hi, zh, ja, ko, ru ...) goes to speech-to-text and tells the planner how to read you; commands stay English.
 - **Instant commands, no model.** "Scroll down", "next tab", "zoom in", "press cmd+t", "click", "type hello", "open Safari", and "again" or "a little more" after a scroll run in about a millisecond with no model call and no key, through the same safety gate and mode as everything else. Anything else goes to the model. See [Command grammar](#command-grammar).
+- **Spoken replies, off by default.** Answers are written on screen. Turn on Speak replies (Settings > Voice) and every reply is spoken as it arrives, on your Mac with no key and no network. An OpenAI voice is optional. The talk shortcut (⌃Space by default) or Esc stops it at once.
+- **Speak your language.** `--stt-language es` (or fr, de, pt-BR, ar, hi, zh, ja, ko, ru ...) goes to speech-to-text and tells the planner how to read you; commands stay English.
+- **Voice that stays on your Mac.** `--stt whisper-local` (Settings > Voice > "Voice stays on this Mac") turns speech into text on a local Whisper server on 127.0.0.1; other hosts, redirects and proxies are refused. See [Voice that stays on your Mac](#voice-that-stays-on-your-mac).
+
+### It sees the screen and acts
+
+- **Permission first.** The first time, one screen says what will be sent and to whom before any frame leaves; nothing is captured or sent before you agree. See [What leaves your computer](#what-leaves-your-computer).
+- **Continuous screen.** ScreenCaptureKit capture that only sends changed frames, downscaled and timestamped. Retina and multi-display aware. Hide any app from capture with `--exclude-app <bundle id>`.
 - **Commands run as they stream.** The planner writes one command per line (`click`, `type`, `press`, `drag`, `scroll`, ...) and each line runs the moment it is complete.
 - **Action speed.** Skydive's Deliberate / Balanced / Fast dial: the brain can pause before each pointer/typing command so you can watch a step land. Pick one in `session.create` (`pace`), or `--pace deliberate` on the command line; fast (no pause) is the default.
+- **Switches apps, opens things.** `open "Safari"` switches to a running app or launches it, opens folders, web pages and mail drafts — taught to the planner as the way to switch apps, so it never fumbles with cmd+tab.
+
+### Or it guides instead
+
+- **Guide mode.** Ask "how do I…?" and Sayclick answers out loud, flies the companion to the right spot with a label, and can circle, highlight or draw an arrow while you do the clicking. It never clicks or types: the app refuses every acting command in this mode.
+
+### Your rules, on your key
+
 - **A daily allowance, in your hands.** `daily_minutes = 60` in your config caps agent working time per day: a notice at 10/20/30/40%, a pause to ask at 50%, and no new task past 100% — Skydive's caps, but for your own key, kept in one file in your data folder, off by default.
 - **Standing instructions.** `instructions = "Use Apple Mail for email"` in your config (Skydive's Custom Instructions): your preferences reach the model with every task, sanitized to one plain line and never above the safety rules.
+
+### Models
+
+- **Any model.** One `vendor:model` string picks the planner: OpenAI, Anthropic, Gemini, OpenRouter, Ollama, LM Studio, vLLM or any OpenAI-compatible server. Or your ChatGPT plan, with no API key, through the Codex CLI you already signed in with. No vendor SDKs; every adapter is a thin HTTP client. See [Use any model](#use-any-model).
+- **The best model by default.** On first launch Sayclick picks the best working model from the public benchmark ([BENCHMARKS.md](BENCHMARKS.md)), one that passed every safety check, and keeps that pick. A model you choose always wins.
+- **Sign in with ChatGPT (Mac).** One click runs the Codex sign-in and switches to your ChatGPT plan, with the usual disclosure first.
 - **Fast decision model.** Bounded questions (is this speech for me, is the step done, is this action risky, is the plan stale) go to a typed decision backend: OpenAI Decisions, structured output from any provider, TypeSafe, or an offline heuristic.
 - **Realtime and computer-use models.** OpenAI Realtime, Gemini Live and Gemini Computer Use are supported providers.
-- **Live mode (preview).** An always-on voice and screen session: one realtime model hears you, watches the screen and acts through tools while you talk. See [Live mode](#live-mode-preview).
-- **Six clocks.** Every action logs observation, transport, inference, dispatch, app response and feedback time to local JSONL. `sayclick replay` prints the table; `sayclick bench` measures capture and provider latency.
+- **Full-duplex Live voice (opt-in).** Google's gemini-live-duplex-1 listens while it talks: talk over it and its voice and running actions stop; say "stop" and the work stops. See [Live mode](#live-mode-preview).
+
+### For developers
+
 - **MCP server.** `sayclick mcp` lets other agents (Claude Code, Codex, Cursor) watch the screen, start tasks and send commands through the same safety gate. See [Use it from other agents](#use-it-from-other-agents-mcp).
 - **Brain server.** `sayclick serve` runs the planner, decision model, safety gate and task list behind a local WebSocket. The macOS app streams frames and audio to it.
+- **Six clocks.** Every action logs observation, transport, inference, dispatch, app response and feedback time to local JSONL. `sayclick replay` prints the table; `sayclick bench` measures capture and provider latency.
+- **Native macOS app.** A menu-bar app with push to talk (hold the talk shortcut, ⌃Space by default), an on-screen companion that shows where it is about to act, and four input modes: Dry-run, Background (works inside another app while your pointer stays put), Drive, and Guide. See [The macOS app](#the-macos-app).
 - **Out of your way.** The app acts in Background mode by default and asks only before sending, deleting, paying or entering a password. Esc twice stops everything. The command line stays dry-run unless you pass `--live`. See [Safety](#safety).
 
 ## Command line
@@ -522,6 +562,7 @@ Sayclick acts for you and stays out of your way, and you can always stop it:
 - **Hands-free is opt-in.** Off by default. Turn it on in the menu bar, Settings > Safety, `hands_free = true` in your user config, `SAYCLICK_HANDS_FREE=1`, or `--hands-free`: routine actions (click, type, scroll, navigate, open app) then run automatically, while sending, deleting, submitting, paying, entering credentials and quitting/closing still ask every time. The menu bar shows the mode while it is on; toggling it off there is the kill switch and restores confirmations at once. A cloned repo's `./sayclick.toml` cannot turn it on.
 - **Esc twice stops everything.** Press it twice within one second; held keys are released. `--live` refuses to start if it cannot listen for this.
 - **Your input wins.** In the CLI and in the app's Drive and Dry-run modes, moving the mouse or typing stops the agent. In Background mode you keep working in other apps while it acts, and Esc twice still stops it. With a gamepad, head pointer or other assistive pointer, set Settings > Safety > Pointer tolerance to Assistive: pointer drift no longer counts as taking over, while a deliberate move, a click or a key still does.
+- **Steering never bypasses the gate.** Words spoken or typed mid-task are context for the planner, not commands: every line it writes still passes the safety gate, and sends, deletes, payments and credentials still confirm.
 - **Passwords stay out.** Password and secure field values are never read or sent. The Mac app and the Windows and Linux X11 clients black out the visible part of password manager desktop apps (1Password, Bitwarden, KeePassXC, Dashlane, LastPass, Proton Pass, Keychain Access and the system password windows) in the frames they send, unless you turn that off. Browser extension popups and Linux Wayland are not covered.
 - **Typed text is not logged.** What Sayclick types (a password, a card number, a reply) stays in memory for the running task; every log and history file keeps only its length and a kind, such as `[typed 12 chars: password]`.
 - **No telemetry.** Timing logs stay on your machine under `runs/`. Frames go only to the model providers you choose; use a local model if that is not acceptable.
