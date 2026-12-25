@@ -110,7 +110,7 @@ Sayclick implements the same loop shape, explicitly:
 | Voice or typed requests, acts while you speak | Yes; partial transcripts, early start | `src/sayclick/audio/`, `brain/loop.py` |
 | Own cursor (Drive mode) | Yes; plus Background mode that acts inside one app without taking your pointer at all (Skydive has no equivalent) | `act/`, clients |
 | Guide mode: point, circle, arrow, steps, notes, written answers | Yes | `brain/prompt.py` (GUIDE_PROMPT), `draw.py`, companion overlay |
-| Redirect mid-task by voice | Yes (live voice steering, full-duplex Gemini Live, opt-in; "stop" halts) | `live/`, README §Live |
+| Redirect mid-task by voice (talk over it) | Yes, in the default pipeline: spoken or typed words while a task runs reach the planner as feedback at the next turn (`steer()`), a stop word stops, Stop clears the queue, and words the planner never saw start as the next task. Live mode adds full-duplex barge-in on top (opt-in). | `server/session.py` (`steer`, `_drain_steering`), `live/` |
 | Esc ×2 emergency stop; mouse-grab pauses | Yes, kill switch + input monitor | `safety/killswitch.py`, `act/interrupt*` |
 | Confirmation before irreversible actions (send/delete/pay/credentials) | Yes, enforced in code on your computer, with an offline checker that works with no extra model | `safety/gate.py`, `server/dispatch.py` |
 | Action speed: Deliberate / Balanced / Fast | **Added in this study**: `pace` in session.create; the brain pauses 0.4 s / 0.12 s / 0 s before each pointer/typing command; `--pace` in the CLI | `server/dispatch.py` (PACE_SPEEDS), `server/session.py`, protocol schema |

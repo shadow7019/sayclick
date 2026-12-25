@@ -64,6 +64,11 @@ WARM_VENDORS = {"chatgpt", "codex"}
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
+# Steering (steer()): the tag lets the end-of-task drain tell the words the
+# planner saw from the ones it never did; the cap keeps one utterance from
+# crowding the planner's context.
+STEER_MARK = "The user spoke while you worked: "
+STEER_MAX_CHARS = 500
 
 
 class LiveStartError(ValueError):
@@ -325,6 +330,11 @@ class Session:
         # (audio/early.py); one per recording, handed to listen() at the end.
         # It only transcribes: nothing is planned or run before the release.
         self.early = None
+        # User words spoken or typed while a task runs (steer()): each entry
+        # is (tagged feedback line, raw text). Fed to the running brain as
+        # feedback at once; at the task's end, lines the planner never saw
+        # start as the user's next task (_drain_steering). Cleared on stop.
+        self.steering: list[tuple[str, str]] = []
         self.warming = None  # the chosen provider getting ready (warm_provider)
         self.display = 0
         self.live = None
@@ -679,6 +689,40 @@ class Session:
         tags dropped, a stop word stops, anything else is the user's task)."""
         await self.listen(b"", transcript=text)
 
+    async def steer(self, text: str) -> bool:
+        """User words for a task that is already running — Skydive's "steer
+        it mid-task by talking over it". The words reach the running planner
+        as feedback at the next turn boundary; a stop word stops the task,
+        like speech does. Returns False when nothing runs: the caller starts
+        a task the usual way. Words that arrive after the planner's last
+        turn start a new task at the end of this one (_drain_steering)."""
+        if not self.turn_busy() or self.job is None or self.job.done():
+            return False  # nothing (or a Live batch, no planner) runs: start a task instead
+        line = " ".join(str(text).split())[:STEER_MAX_CHARS]
+        if not line:
+            return False
+        if is_stop(line):
+            await self.stop()
+            return True
+        tagged = STEER_MARK + repr(line)
+        b = self.planning
+        if b is not None:
+            # Feedback is the channel the brain already uses for mid-run
+            # facts; it is read into the planner's next request and cleared
+            # per turn. repr() quotes the words so they stay the user's
+            # data, never prompt structure. Safety is untouched: steering is
+            # context, and every line the planner writes still passes the
+            # gate and the confirmations.
+            b.feedback.append(
+                tagged
+                + " (the user's words mid-task: follow what they changed; sends, deletes, payments and credentials still confirm)"
+            )
+        # else: the planner has not taken its first frame yet; the words
+        # queue and start as the user's task when this job ends.
+        self.steering.append((tagged, line))
+        await self.emit("task.steered")
+        return True
+
     async def listen(self, pcm, early=None, transcript: str | None = None):
         try:
             failure = None
@@ -706,6 +750,8 @@ class Session:
                 await self.stop()
                 return
             if not self.guard_tripped():
+                if await self.steer(text):  # mid-task words steer the running task
+                    return
                 await self.start(text, user=True)  # spoken by the user
         except MissingSTTKey as exc:
             await self.audio_error(
@@ -841,6 +887,11 @@ class Session:
                     await self.heard(d["text"])
                 else:
                     self.request_pointer = _point(d.get("pointer"))
+                    # Typed while a task runs: steer it, the same words the
+                    # spoken path steers with (a busy refusal here would
+                    # throw the sentence away).
+                    if not replay and not d.get("routine_only") and await self.steer(d["text"]):
+                        return
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
                     await self.start(d["text"], user=not replay)
@@ -1338,6 +1389,24 @@ class Session:
         self.current = None
         await self.publish_tasks(t.id, candidate)
         await self.label("Listening")
+        # Words steered in after the planner's last turn were never seen:
+        # they start as the user's next task (a follow-up "then email it").
+        pending, self.steering = self.steering, []
+        if pending:
+            asyncio.create_task(self._drain_steering(b, pending))
+
+    async def _drain_steering(self, b, pending):
+        """Words whose tagged line is still in the brain's leftover feedback
+        were never read by the planner (a turn that reads feedback clears
+        it): they start as the user's next task."""
+        unseen = [line for tagged, line in pending if any(tagged in entry for entry in getattr(b, "feedback", []))]
+        for line in unseen:
+            try:
+                if await self.steer(line):  # another task is running: it inherits the words
+                    continue
+                await self.start(line, user=True)
+            except Exception as exc:
+                log(f"steering not started: {redact(str(exc))[:200]}")
 
     async def task_crashed(self, t, exc: Exception) -> None:
         """An unexpected exception ended the task: name it instead of a bare "Task failed"."""
@@ -1706,6 +1775,7 @@ class Session:
             tools = []
             self.drop_audio()
             self.audio_overflow = False
+            self.steering.clear()  # a stopped task is never steered, nor resumed from old words
             if self.live is not None:
                 # Live act/draw/delegate tools, not the one calling stop (the
                 # Live `task stop` tool runs this and must finish it).

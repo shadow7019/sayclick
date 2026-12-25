@@ -76,7 +76,7 @@
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query", "usage.notice", "usage.limit"
+          "live.state", "live.transcript", "live.activity", "ax.query", "usage.notice", "usage.limit", "task.steered"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -110,6 +110,7 @@
         {"if": {"properties": {"type": {"const": "say"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Say"}}}},
         {"if": {"properties": {"type": {"const": "usage.notice"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UsageNotice"}}}},
         {"if": {"properties": {"type": {"const": "usage.limit"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/UsageLimit"}}}},
+        {"if": {"properties": {"type": {"const": "task.steered"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskSteered"}}}},
         {"if": {"properties": {"type": {"const": "task.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskUpdated"}}}},
         {"if": {"properties": {"type": {"const": "clock.report"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ClockReport"}}}},
         {"if": {"properties": {"type": {"const": "error"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Error"}}}},
@@ -516,6 +517,13 @@
         "minutes_left": {"type": "number", "minimum": 0}
       },
       "examples": [{"message": "Daily limit reached (60 min).", "minutes_left": 0}]
+    },
+    "TaskSteered": {
+      "x-events": ["task.steered"], "x-direction": "brain-to-client",
+      "description": "The user's words (spoken or typed) reached a running task as steering: the planner sees them as feedback at its next turn. Transient: the client may flash it on the pill. The words themselves are not echoed (the client sent them).",
+      "type": "object", "required": [], "additionalProperties": false,
+      "properties": {},
+      "examples": [{}]
     },
     "TaskUpdated": {
       "x-events": ["task.updated"], "x-direction": "brain-to-client", "x-swift": "TaskUpdated",

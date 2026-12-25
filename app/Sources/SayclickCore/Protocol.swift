@@ -45,6 +45,9 @@ public enum EventType {
     // the task. The client logs them; the 50% pause rides confirm.request.
     public static let usageNotice = "usage.notice"
     public static let usageLimit = "usage.limit"
+    // Mid-task steering (steer()): the user's spoken or typed words reached
+    // the running task; the client may flash it on the pill.
+    public static let taskSteered = "task.steered"
 }
 
 /// `{"type", "id", "session", "ts", "data"}`.

@@ -78,7 +78,7 @@ pub const CLIENT_TO_BRAIN: [&str; 19] = [
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 17] = [
+pub const BRAIN_TO_CLIENT: [&str; 18] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -97,6 +97,8 @@ pub const BRAIN_TO_CLIENT: [&str; 17] = [
     // The daily allowance (usage.py): the skeleton logs these and moves on.
     "usage.notice",
     "usage.limit",
+    // Mid-task steering: the user's words reached the running task.
+    "task.steered",
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
