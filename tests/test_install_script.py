@@ -7,6 +7,7 @@ install nothing. No network, no sudo, nothing outside tmp_path."""
 import hashlib
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,27 @@ def write_sums(release: Path, entries: dict[str, str]) -> None:
     (release / "SHA256SUMS").write_text("".join(f"{h}  {n}\n" for n, h in entries.items()), encoding="utf-8")
 
 
+def msys_path_env(path_value: str) -> str:
+    """PATH as Git Bash resolves it. On Windows os.environ carries ';'-separated
+    'C:\\...' entries and fakebin is a Windows path: /bin/sh finds no command in
+    a backslash entry, so the macOS stubs are skipped and the real git, make and
+    curl run instead (observed: the fallback test cloned example.invalid with
+    the real git). Convert every entry to the /c/... form, ':' separated."""
+    if os.name != "nt":
+        return path_value
+    # Keep drive letters intact while splitting on both separators.
+    parts = re.findall(r"[A-Za-z]:[/\\][^;:]*|[^;:]+", path_value)
+    out = []
+    for part in parts:
+        part = part.replace("\\", "/").strip()
+        m = re.match(r"^([A-Za-z]):/(.*)$", part)
+        if m:
+            part = f"/{m.group(1).lower()}/{m.group(2)}"
+        if part:
+            out.append(part)
+    return ":".join(out)
+
+
 def run(tmp_path: Path, release: Path, dest: Path, **extra: str) -> subprocess.CompletedProcess:
     tmpdir = tmp_path / "t"
     tmpdir.mkdir(exist_ok=True)
@@ -46,6 +68,7 @@ def run(tmp_path: Path, release: Path, dest: Path, **extra: str) -> subprocess.C
         "SAYCLICK_NO_OPEN": "1",
         **extra,
     }
+    env["PATH"] = msys_path_env(env["PATH"])
     return subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=120)
 
 
