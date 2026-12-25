@@ -26,6 +26,9 @@ VENDORS: dict[str, str] = {
     "openrouter": "openrouter",
     "deepseek": "deepseek",
     "vercel": "vercel",
+    # NVIDIA NIM (build.nvidia.com); "nvidia" is an alias for the same module.
+    "nim": "nim",
+    "nvidia": "nim",
     "openai-compatible": "openai_compatible",
     "ollama": "openai_compatible",
     "lmstudio": "openai_compatible",

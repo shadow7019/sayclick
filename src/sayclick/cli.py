@@ -152,6 +152,7 @@ def _key_vendor(spec: str) -> str | None:
         "openai-responses": "openai",
         "openai-realtime": "openai",
         "realtime": "openai",
+        "nvidia": "nim",
         "qwen": "dashscope",
         "qwen-omni": "dashscope",
     }.get(vendor, vendor)
@@ -385,6 +386,7 @@ KEY_ENV_FOR = {
     "openrouter": "OPENROUTER_API_KEY",
     "deepseek": "DEEPSEEK_API_KEY",
     "vercel": "AI_GATEWAY_API_KEY",
+    "nim": "NVIDIA_API_KEY",
 }
 
 # Sayclick.app: provider names in Settings -> brain vendor. Keys live in the
@@ -399,6 +401,9 @@ APP_PROVIDERS = {
     "deepseek": "deepseek",
     "vercel": "vercel",
     "vercel ai gateway": "vercel",
+    "nim": "nim",
+    "nvidia": "nim",
+    "nvidia nim": "nim",
     "local": "ollama",
     "demo": "fake",
 }
@@ -798,6 +803,7 @@ def cmd_doctor(args) -> int:
         "openrouter",
         "deepseek",
         "vercel",
+        "nim",
         "openai-compatible",
         "typesafe",
         "deepgram",

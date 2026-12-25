@@ -229,6 +229,7 @@ VENDOR_NAMES = {
     "gemini": "Gemini",
     "deepseek": "DeepSeek",
     "vercel": "Vercel AI Gateway",
+    "nim": "NVIDIA NIM",
     "typesafe": "Typesafe",
 }
 

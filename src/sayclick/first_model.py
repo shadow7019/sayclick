@@ -47,6 +47,9 @@ STATIC_DEFAULTS = (
     ("anthropic", "claude-haiku-5-5"),
     ("gemini", "gemini-3.1-flash-lite"),
     ("deepseek", "deepseek-flash"),
+    # NIM's catalogue rotates; the vision model that drives Sayclick today.
+    # scripts/nim_live_check.py re-checks the live list.
+    ("nim", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
 )
 
 # Ollama names that take images. Kept in step with ModelChoice.visionHints.
