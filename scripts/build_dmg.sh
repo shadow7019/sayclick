@@ -111,7 +111,10 @@ rm -rf "$ROOTDIR" "$DMG"
 mkdir -p "$ROOTDIR"
 ditto "$APP" "$ROOTDIR/Sayclick.app"
 ln -s /Applications "$ROOTDIR/Applications"
-hdiutil create -quiet -volname Sayclick -srcfolder "$ROOTDIR" -fs APFS -format ULMO -ov "$DMG"
+# No -quiet here: when hdiutil create fails, its error text is the only clue,
+# and a silenced exit 1 (seen once with APFS/ULMO on a CI runner) costs a
+# whole release round-trip. HFS+/UDZO mounts everywhere a Mac can.
+hdiutil create -volname Sayclick -srcfolder "$ROOTDIR" -fs HFS+ -format UDZO -ov "$DMG"
 rm -rf "$ROOTDIR"
 if [ -n "$IDENTITY" ]; then
   codesign --force --timestamp --sign "$IDENTITY" "$DMG"
