@@ -258,6 +258,29 @@ def test_missing_release_falls_back_to_source_build_on_macos(tmp_path):
         SAYCLICK_SOURCE_DIR=str(tmp_path / "src"),
         SAYCLICK_REPO_URL="https://example.invalid/sayclick",
     )
+    if os.name == "nt":  # TEMPORARY diagnostic, removed once the stub lookup is understood
+        probe = subprocess.run(
+            ["sh", "-c", "echo P=$PATH | head -c 220; echo; command -v git; git --version 2>&1 | head -1"],
+            env={"PATH": f"{fakebin}:{os.environ.get('PATH', '')}", "SystemRoot": os.environ.get("SystemRoot", "")},
+            capture_output=True, text=True, timeout=60,
+        )
+        print("DBG probe(full os.environ PATH, backslash fakebin):", probe.stdout[:300], probe.stderr[:200])
+    r = run(
+        tmp_path,
+        release,
+        dest,
+        SAYCLICK_OS="Darwin",
+        PATH=f"{fakebin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        SAYCLICK_SOURCE_DIR=str(tmp_path / "src"),
+        SAYCLICK_REPO_URL="https://example.invalid/sayclick",
+    )
+    if os.name == "nt":  # TEMPORARY diagnostic
+        import re as _re
+
+        parts = _re.findall(r"[A-Za-z]:[/\\][^;:]*|[^;:]+", os.environ.get("PATH", ""))
+        print("DBG pytest PATH entries:", len(parts), "| first:", parts[0] if parts else "-")
+        print("DBG stdout head:", r.stdout[:300])
+        print("DBG stderr head:", r.stderr[:300])
     assert r.returncode == 0, r.stdout + r.stderr
     assert "building Sayclick from source" in r.stdout
     assert (dest / "Sayclick.app" / "Contents" / "built-from-source").exists()
