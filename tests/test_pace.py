@@ -4,6 +4,7 @@ Skydive's Deliberate/Balanced/Fast dial: the brain waits before posting an
 acting command so the user can watch a step land. "fast" (no pause) is the
 default; a client picks balanced/deliberate in session.create (`pace`).
 """
+
 import asyncio
 
 import pytest

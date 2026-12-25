@@ -1,4 +1,5 @@
 """Verify-after-act: an ok ack with a failed/short observation is an error."""
+
 from sayclick.commands import parse_line
 from sayclick.server.dispatch import verification_error
 

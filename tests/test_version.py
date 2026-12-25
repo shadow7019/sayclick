@@ -52,10 +52,6 @@ def test_the_mac_app_shows_it_in_settings():
     assert re.findall(r'public static let clientName = "Sayclick\.app/([^"]+)"', text) == [major_minor]
 
 
-
-
-
-
 def test_the_release_workflow_refuses_a_tag_for_another_version():
     text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     job = re.search(r"(?ms)^  version:\n(.*?)(?=^  [\w-]+:\n)", text)

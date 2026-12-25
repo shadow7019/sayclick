@@ -3,6 +3,7 @@
 Skydive meters minutes and warns/pauses/stops; the meter here does the same
 against `[config] daily_minutes` (0 = off, the default).
 """
+
 import asyncio
 
 import pytest

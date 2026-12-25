@@ -353,7 +353,11 @@ class Session:
         self.pace = "fast"
         self.pace_sleep = asyncio.sleep  # tests replace this
         # Daily allowance (usage.py): on only when the user set a cap.
-        self.usage = UsageMeter(cfg.data_dir, getattr(cfg, "daily_minutes", 0.0)) if getattr(cfg, "daily_minutes", 0.0) > 0 else None
+        self.usage = (
+            UsageMeter(cfg.data_dir, getattr(cfg, "daily_minutes", 0.0))
+            if getattr(cfg, "daily_minutes", 0.0) > 0
+            else None
+        )
         self.confirmations = getattr(cfg, "confirmations", True)
         # Hands-free opt-in: persisted in config, owner may enable per
         # session, anyone may disable (kill switch).

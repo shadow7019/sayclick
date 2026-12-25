@@ -2,10 +2,9 @@
 spoken or typed words reach a running task as planner feedback at the next
 turn boundary, instead of the old busy refusal. Words the planner never saw
 start as the user's next task; a stop word stops; Stop clears the queue."""
+
 import asyncio
 import json
-
-import pytest
 
 from sayclick.config import Config
 from sayclick.server.session import STEER_MARK, STEER_MAX_CHARS, Session
@@ -93,8 +92,10 @@ def test_stop_word_mid_task_stops_instead_of_steering():
         s, b = busy_session()
         stops = []
         try:
+
             async def fake_stop(notify=True):
                 stops.append("stopped")
+
             s.stop = fake_stop
             assert await s.steer("stop") is True  # a bare stop word, as speech hears it
             assert stops == ["stopped"] and b.feedback == [] and s.steering == []

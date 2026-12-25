@@ -2876,7 +2876,7 @@ class Brain:
         reasons = self._interrupted_reasons()
         took_over = any(r.startswith("user") for r in reasons)
         rejected = "command rejected" in reasons
-        deadline = start + self.cfg.max_seconds if self.cfg.max_seconds >= 0 else float('inf')
+        deadline = start + self.cfg.max_seconds if self.cfg.max_seconds >= 0 else float("inf")
         if took_over and self.user_idle is not None and self.user_idle() < TAKEOVER_IDLE_S:
             self.print(f"interrupted: waiting for the user to be idle for {TAKEOVER_IDLE_S:g} s")
             while self.user_idle() < TAKEOVER_IDLE_S and not self.killswitch.stopped:

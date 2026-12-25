@@ -155,10 +155,7 @@ def sanitize_proxy_env() -> None:
         raw = os.environ.get(name)
         if not raw or "[" not in raw:
             continue
-        fixed = ",".join(
-            part.strip().strip("[]") if part.strip().startswith("[") else part
-            for part in raw.split(",")
-        )
+        fixed = ",".join(part.strip().strip("[]") if part.strip().startswith("[") else part for part in raw.split(","))
         if fixed != raw:
             os.environ[name] = fixed
 

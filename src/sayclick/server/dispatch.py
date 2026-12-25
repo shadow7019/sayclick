@@ -451,8 +451,20 @@ OBSERVED_BOOL_FIELDS = ("verified", "clicked", "opened", "scrolled", "focused", 
 # before the next one lands. "fast" (no pause) is the default; a client picks
 # deliberate/balanced in session.create (`pace`). Dry-run never waits.
 PACE_SPEEDS = {"fast": 0.0, "balanced": 0.12, "deliberate": 0.4}
-PACE_VERBS = {"move", "click", "double", "drag", "scroll", "type", "press", "hold", "release",
-              "el_press", "el_type", "el_focus"}
+PACE_VERBS = {
+    "move",
+    "click",
+    "double",
+    "drag",
+    "scroll",
+    "type",
+    "press",
+    "hold",
+    "release",
+    "el_press",
+    "el_type",
+    "el_focus",
+}
 
 RECOVERY_HINTS = {
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '

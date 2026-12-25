@@ -2817,9 +2817,7 @@ class SafetyGate:
             # click/type/scroll/navigate/open — and runs automatically.
             # Every other confirm reason names a risky action and still asks.
             if v.reason.startswith("risk ") and v.risk is not None:
-                return Verdict(
-                    "allow", v.reason + " (hands-free: routine action)", v.risk, v.decision_ms, v.backend
-                )
+                return Verdict("allow", v.reason + " (hands-free: routine action)", v.risk, v.decision_ms, v.backend)
             return v
         if v.action == "confirm" and not self.confirmations and not v.force:
             closes = self.closes(cmd)

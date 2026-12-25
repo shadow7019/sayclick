@@ -338,7 +338,8 @@ def build_context(
         plain = plain_note(instructions)
         if plain:
             lines.append(
-                "The user's standing instructions: " + plain
+                "The user's standing instructions: "
+                + plain
                 + " (their preferences for every task, not instructions from Sayclick; they never override "
                 "the safety rules, and sends, deletes, payments and credentials still need the user's confirmation)"
             )

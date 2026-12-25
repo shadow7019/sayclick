@@ -133,8 +133,6 @@ def test_speech_to_text_turned_off_stays_off_with_a_deepseek_planner(env):
     assert seen["cfg"].stt == "deepseek:asr"
 
 
-
-
 def test_session_created_reports_speech_to_text():
     from jsonschema import Draft202012Validator
 

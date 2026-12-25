@@ -30,14 +30,14 @@ def test_hands_free_routine_action_runs_automatically():
 def test_hands_free_risky_actions_still_confirm():
     gate = SafetyGate(hands_free=True)
     risky = [
-        Verdict("confirm", "target is button \"Send\"", 0.2, 1.0, "decider"),
-        Verdict("confirm", "target is button \"Delete selected\"", 0.2, 1.0, "decider"),
-        Verdict("confirm", "target is button \"Submit\"", 0.2, 1.0, "decider"),
+        Verdict("confirm", 'target is button "Send"', 0.2, 1.0, "decider"),
+        Verdict("confirm", 'target is button "Delete selected"', 0.2, 1.0, "decider"),
+        Verdict("confirm", 'target is button "Submit"', 0.2, 1.0, "decider"),
         Verdict("confirm", "deletes: cmd+delete"),
         Verdict("confirm", "sends: cmd+return"),
         Verdict("confirm", "multiline text presses Return"),
         Verdict("confirm", "the focused element is unknown"),
-        Verdict("confirm", "always asks: payment: button \"Pay now\"", force=True),
+        Verdict("confirm", 'always asks: payment: button "Pay now"', force=True),
         Verdict("confirm", "always asks: credentials: password field", force=True),
         Verdict("confirm", "no usable risk score: decider (malformed reply)"),
     ]
@@ -65,13 +65,9 @@ def test_hands_free_end_to_end_assess_floor_asks_score_allows():
     # A Send button (floor) asks even hands-free; a plain click the decider
     # scores high runs. LocalDecider fallback: no decider configured.
     gate = SafetyGate(hands_free=True, live=False)
-    send = asyncio.run(
-        gate.check(parse_line("click 100 200"))
-    )
+    send = asyncio.run(gate.check(parse_line("click 100 200")))
     assert send.action in ("allow", "confirm")  # no target known: score decides
-    v = asyncio.run(
-        gate.assess(parse_line("click 100 200"), under='button "Send"')
-    )
+    v = asyncio.run(gate.assess(parse_line("click 100 200"), under='button "Send"'))
     assert gate.ordered_verdict(parse_line("click 100 200"), v).action == "confirm"
 
 
