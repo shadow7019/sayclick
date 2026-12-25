@@ -95,11 +95,23 @@ verify() {
 
 # Returns non-zero when a download fails (e.g. no release yet). A checksum
 # problem still exits via verify: that is never a reason to fall back.
+# The control flow is written with explicit "if !" blocks, never bare
+# "cmd || return 1": /bin/sh on macOS is bash 3.2, and under it a failing
+# command before "|| return 1" inside a function invoked in a condition can
+# keep the function running (observed: two 404s, then verify failed on a
+# missing SHA256SUMS instead of falling back to a source build). A command
+# tested inside "if !" never trips set -e in any shell, old or new.
 download_checked() {
   TMP=$(mktemp -d "${TMPDIR:-/tmp}/sayclick-install.XXXXXX")
   say "Downloading $1"
-  fetch "$BASE/$SUMS_NAME" "$TMP/$SUMS_NAME" || return 1
-  fetch "$BASE/$1" "$TMP/$1" || return 1
+  if ! fetch "$BASE/$SUMS_NAME" "$TMP/$SUMS_NAME"; then
+    say "Could not download $SUMS_NAME from $BASE (no release with it yet?)"
+    return 1
+  fi
+  if ! fetch "$BASE/$1" "$TMP/$1"; then
+    say "Could not download $1 from $BASE (no release with it yet?)"
+    return 1
+  fi
   verify "$TMP/$1" "$1"
 }
 
@@ -163,7 +175,12 @@ install_macos() {
     say "/Applications is not writable for this user, installing to $DEST"
   fi
 
-  if ! download_checked "$DMG_NAME"; then
+  # Capture the exit code with "|| rc=$?" instead of "if !": the call runs as
+  # a plain statement, so this is safe under bash 3.2's set -e quirks, and a
+  # failure always lands in the fallback below (never silently, never past it).
+  rc=0
+  download_checked "$DMG_NAME" || rc=$?
+  if [ "$rc" -ne 0 ]; then
     if [ "${SAYCLICK_NO_SOURCE_FALLBACK:-0}" = 1 ]; then
       fail "could not download $DMG_NAME from $BASE (is there a release with this file yet?)"
     fi
@@ -210,8 +227,11 @@ install_linux() {
   esac
   DEST=${SAYCLICK_INSTALL_DIR:-"$HOME/.local/bin"}
 
-  download_checked "$APPIMAGE_NAME" \
-    || fail "could not download $APPIMAGE_NAME from $BASE (is there a release with this file yet?)"
+  rc=0
+  download_checked "$APPIMAGE_NAME" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    fail "could not download $APPIMAGE_NAME from $BASE (is there a release with this file yet?)"
+  fi
 
   mkdir -p "$DEST" || fail "cannot create $DEST"
   chmod 755 "$TMP/$APPIMAGE_NAME"
