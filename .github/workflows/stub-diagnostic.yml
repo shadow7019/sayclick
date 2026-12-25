@@ -65,4 +65,28 @@ jobs:
               )
               print(f"[{name}] stdout:", r.stdout.strip()[:400])
               print(f"[{name}] stderr:", r.stderr.strip()[:200])
+
+          # The exact env the installer test passes: minimal, no SystemRoot.
+          mini = {
+              "PATH": msys_path_env(str(lf) + ":" + os.environ.get("PATH", "")),
+              "HOME": str(tmp / "home"),
+              "TMPDIR": str(tmp / "t"),
+              "SAYCLICK_OS": "Darwin",
+              "SAYCLICK_NO_OPEN": "1",
+          }
+          r = subprocess.run(
+              ["sh", "-c", 'command -v git || echo NOT-FOUND; git --version 2>&1 | head -1; echo rc=$?'],
+              env=mini, capture_output=True, text=True, timeout=60,
+          )
+          print("[minimal-env] stdout:", r.stdout.strip()[:300])
+          print("[minimal-env] stderr:", r.stderr.strip()[:300])
+          mini2 = dict(mini)
+          mini2["SystemRoot"] = os.environ.get("SystemRoot", r"C:\Windows")
+          mini2["ComSpec"] = os.environ.get("ComSpec", r"C:\Windows\system32\cmd.exe")
+          r = subprocess.run(
+              ["sh", "-c", 'command -v git || echo NOT-FOUND; git --version 2>&1 | head -1; echo rc=$?'],
+              env=mini2, capture_output=True, text=True, timeout=60,
+          )
+          print("[minimal+SystemRoot] stdout:", r.stdout.strip()[:300])
+          print("[minimal+SystemRoot] stderr:", r.stderr.strip()[:300])
           PY
