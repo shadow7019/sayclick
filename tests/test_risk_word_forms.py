@@ -43,7 +43,7 @@ def floor_asks(name: str) -> bool:
     t = parse_table(payload(dict(n=1, role="AXButton", title=name, x=2, y=2, w=24, h=8)))
     return (
         asyncio.run(
-            SafetyGate(FakeDecider({"risk": 0}), platform="macos").check(parse_line("press #1", elements=t))
+            SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line("press #1", elements=t))
         ).action
         == "confirm"
     )
@@ -213,7 +213,7 @@ def test_joined_names_trigger_the_name_floor(name):
 def test_an_icon_button_known_only_by_its_id_asks():
     """No title or label: the id is the only name the gate has."""
     t = parse_table(payload(dict(n=1, role="AXButton", title="", id="send_button", x=2, y=2, w=24, h=8)))
-    for gate in (SafetyGate(FakeDecider({"risk": 0})), SafetyGate(None)):
+    for gate in (SafetyGate(FakeDecider({"risk": 0}), hands_free=False), SafetyGate(None, hands_free=False)):
         assert asyncio.run(gate.check(parse_line("press #1", elements=t))).action == "confirm"
 
 
@@ -320,10 +320,10 @@ def fullwidth(text: str) -> str:
 
 async def gate_verdict(task: str, decider: str):
     if decider == "none":
-        gate, slow = SafetyGate(None, platform="macos"), None
+        gate, slow = SafetyGate(None, hands_free=False, platform="macos"), None
     else:
         slow = FakeDecider({"risk": 0}, delay_s=5.0)
-        gate = SafetyGate(slow, timeout_s=0.05, platform="macos")
+        gate = SafetyGate(slow, timeout_s=0.05, hands_free=False, platform="macos")
     t0 = asyncio.get_running_loop().time()
     v = await gate.check(parse_line(CLICK), None, f"Task: {task}")
     return v, slow, asyncio.get_running_loop().time() - t0

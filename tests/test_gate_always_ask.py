@@ -81,7 +81,7 @@ def gate(platform, confirmations=False, asked=None, answer=True, **kw):
         return answer
 
     return SafetyGate(
-        FakeDecider({"risk": 0}), live=True, confirm=confirm, confirmations=confirmations, platform=platform, **kw
+        FakeDecider({"risk": 0}), live=True, hands_free=False, confirm=confirm, confirmations=confirmations, platform=platform, **kw
     )
 
 
@@ -360,7 +360,7 @@ def test_nothing_that_asked_before_now_passes(monkeypatch, platform, confirmatio
     def all_verdicts():
         out = []
         for text, context, t in itertools.product(lines, contexts, targets):
-            g = SafetyGate(FakeDecider({"risk": score}), confirmations=confirmations, platform=p)
+            g = SafetyGate(FakeDecider({"risk": score}), hands_free=False, confirmations=confirmations, platform=p)
             cmd = line(text, *els)
             out.append(g.ordered_verdict(cmd, run(g.assess(cmd, None, context, targets=t))))
         return out
@@ -396,6 +396,7 @@ async def _client(platform):
             await send(ws, "media.frame.meta", seq=17, display=7)
             s = next(iter(hub.sessions))
             await s.ring.wait_first()
+            s.hands_free = False  # recorded confirmations-off corpus, classic posture
             yield ws, s
 
 

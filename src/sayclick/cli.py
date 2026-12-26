@@ -1525,9 +1525,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--hands-free",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="routine actions run automatically; send/delete/submit/pay/credentials "
-        "still ask every time (the default; --no-hands-free asks before every risky "
-        "routine action too)",
+        help="run the task to completion: nothing asks (the default; "
+        "--no-hands-free asks before every risky action)",
     )
     r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
     r.add_argument(

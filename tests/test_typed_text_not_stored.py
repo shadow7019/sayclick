@@ -240,6 +240,7 @@ def test_app_session_writes_no_typed_value(monkeypatch, tmp_path, capfd):
                     modes=["dry-run", "background", "drive"],
                     target_app="FixtureApp",
                     platform="macos",
+                    hands_free=False,  # the user answers the password/card confirms here
                 )
                 await until(ws, "session.created")
                 await ws.send(frame())

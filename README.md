@@ -38,7 +38,7 @@ The whole product, and where you can read about each part:
 ## What's new
 
 - **Hands-free is the default.** Sayclick executes your task; it does not ask permission for every step. Routine actions run automatically; sending, deleting, submitting, paying, credentials and quitting/closing still ask every time. The menu-bar toggle stays as the kill switch.
-- **Confirmations wait for you.** A confirmation pill has no countdown: it stays until you answer. Cancel (or Esc) declines; Now approves.
+- **Confirmations wait for you — when you ask for them.** By default the task runs with no confirmations at all (see Hands-free below). With the kill switch (hands-free off) a confirmation pill has no countdown: it stays until you answer. Cancel (or Esc) declines; Now approves.
 - **Steer it mid-task.** Words you speak or type while a task runs reach the running planner at its next step — catch a wrong click with a sentence instead of stopping first. A stop word stops; words that arrive after the last step start as your next task.
 - **Action speed dial.** Deliberate / Balanced / Fast: the brain can pause before each pointer or typing command so you can watch a step land.
 - **A daily allowance, in your hands.** Cap agent working time per day in your config: notices as the cap fills, a pause to ask at 50%, nothing new past 100%.
@@ -286,7 +286,7 @@ sayclick notes remove Mail                                             # or: say
 Live mode keeps one realtime multimodal model connected: it hears you continuously, sees the screen as it changes (about one frame per second while you talk, fewer when idle) and acts through tool calls while you are still speaking. It is separate from the `--live` flag, which only turns off dry-run.
 
 - **Tools.** `act` runs command lines, `find` resolves a described target from the target app's accessibility tree first and falls back to a grounding model, `check` asks the decision model whether something is done, `say` shows text in the speech bubble, and `task` hands longer multi-step work to the regular planner.
-- **Same safety.** Every action goes through the same gate as the rest of Sayclick: confirmation for sends, deletes, payments and credentials, the Dry-run, Background and Drive modes, and Esc twice. Raw coordinates are only accepted near something `find` returned.
+- **Same safety.** Every action goes through the same gate as the rest of Sayclick: deny rules block, the Dry-run, Background and Drive modes apply, and Esc twice stops everything (turn hands-free off to get confirmations for sends, deletes, payments and credentials). Raw coordinates are only accepted near something `find` returned.
 - **Privacy.** Live streams your voice and the whole screen to the Live model while it is on. In Private mode only the app you pick is captured and read: accessibility lookups read that app only and anything outside its windows is masked out of the frames. Password field values are never read in either mode.
 - **Providers.** `live_provider` in `sayclick.toml`: `gemini-live:<model>` (default) or `openai-realtime:<model>`. `qwen:<model>` (Qwen Omni realtime) is experimental and untested: the CLI can use it, the app never offers it. `fake:fixture` runs offline for tests.
 
@@ -360,7 +360,7 @@ If screen capture cannot start, the overlay says why. Check Screen Recording for
 
 In Drive and Dry-run, moving the mouse or typing can interrupt a request while the model is still planning. Use the confirmation prompt normally when Sayclick asks for approval.
 
-In every mode, **Esc twice** within one second stops everything. Actions that need your confirmation show a pill with Cancel and Now; it waits for your answer, with no time limit — Cancel (or Esc) declines, Now approves:
+In every mode, **Esc twice** within one second stops everything. With hands-free (the default) the task runs without confirmations. With the kill switch (hands-free off), actions that need your confirmation show a pill with Cancel and Now; it waits for your answer, with no time limit — Cancel (or Esc) declines, Now approves:
 
 <p align="center">
   <img src="assets/sayclick-app-confirm-light.png" alt="A confirmation pill over a Directory window: Press Search in 30 seconds, with Cancel and Now buttons, while the paused Sayclick companion waits on the Search button." width="600">
@@ -567,11 +567,11 @@ A local model keeps it all on your Mac. Settings > Privacy switches between the 
 Sayclick acts for you and stays out of your way, and you can always stop it:
 
 - **Background by default in the app.** It acts in your apps while your pointer stays put. Dry-run (plans, posts nothing) and Drive (real mouse and keyboard, its own opt-in in Settings) are one click away. The command line stays dry-run unless you pass `--live` and confirm.
-- **Asks only before what you cannot undo.** Sending a message or email, deleting, purchases and payments, and entering credentials ask first, and so do quitting an app and closing a window or tab. Settings > Safety turns these confirmations off; quitting an app and closing a window or tab still ask.
-- **Hands-free is the default: Sayclick executes, it does not ask permission for every step.** Routine actions (click, type, scroll, navigate, open app) run automatically even when the risk score alone would ask; sending, deleting, submitting, paying, entering credentials and quitting/closing still ask every time. Turn it off in the menu bar (the kill switch — confirmations return at once), Settings > Safety, `hands_free = false` in your user config, or `--no-hands-free`. The menu bar shows the mode while it is on. A cloned repo's `./sayclick.toml` cannot change it: the key is dropped there, so only your trusted user config, the environment or the flag govern.
+- **Runs the task, start to finish.** By default nothing asks: sends, deletes, purchases, credentials, quitting an app, closing a window — the task you gave executes end to end. Deny rules you configured still block what they name. Settings > Safety (or the menu-bar toggle) turns hands-free off to bring confirmations back; with the legacy confirmations switch off, credentials, payments and quitting/closing still ask.
+- **Hands-free is the default: after a task is given, it runs — zero confirmations.** Nothing waits for an answer: routine actions run, and so do sends, deletes, submissions, payments, credentials and quitting/closing. Deny rules are refusals, not questions: they still block. Turn hands-free off in the menu bar (the kill switch — the confirmation pill returns at once), Settings > Safety, `hands_free = false` in your user config, or `--no-hands-free`. The menu bar shows the mode while it is on. A cloned repo's `./sayclick.toml` cannot change it: the key is dropped there, so only your trusted user config, the environment or the flag govern.
 - **Esc twice stops everything.** Press it twice within one second; held keys are released. `--live` refuses to start if it cannot listen for this.
 - **Your input wins.** In the CLI and in the app's Drive and Dry-run modes, moving the mouse or typing stops the agent. In Background mode you keep working in other apps while it acts, and Esc twice still stops it. With a gamepad, head pointer or other assistive pointer, set Settings > Safety > Pointer tolerance to Assistive: pointer drift no longer counts as taking over, while a deliberate move, a click or a key still does.
-- **Steering never bypasses the gate.** Words spoken or typed mid-task are context for the planner, not commands: every line it writes still passes the safety gate, and sends, deletes, payments and credentials still confirm.
+- **Steering never bypasses the gate.** Words spoken or typed mid-task are context for the planner, not commands: every line it writes still passes the safety gate (deny rules block; with hands-free off, risky actions confirm).
 - **Passwords stay out.** Password and secure field values are never read or sent. The Mac app black out the visible part of password manager desktop apps (1Password, Bitwarden, KeePassXC, Dashlane, LastPass, Proton Pass, Keychain Access and the system password windows) in the frames it sends, unless you turn that off. Browser extension popups are not covered.
 - **Typed text is not logged.** What Sayclick types (a password, a card number, a reply) stays in memory for the running task; every log and history file keeps only its length and a kind, such as `[typed 12 chars: password]`.
 - **No telemetry.** Timing logs stay on your machine under `runs/`. Frames go only to the model providers you choose; use a local model if that is not acceptable.
@@ -585,7 +585,7 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 **I asked for something (say, "close tabs") and nothing happened.** Work through the list — each one looks exactly like "nothing happened":
 
-1. **A confirmation pill is waiting.** Closing a tab or window, or quitting an app, ALWAYS asks first, even with confirmations off. Sayclick shows a pill ("Sayclick wants to close ...") and announces it; it stays until you answer — Cancel (or Esc) declines and nothing runs, Now approves. Watch for the pill and answer it.
+1. **A confirmation pill is waiting (kill-switch posture only).** With hands-free off, closing a tab or window or quitting an app asks first. Sayclick shows a pill ("Sayclick wants to close ...") and announces it; it stays until you answer — Cancel (or Esc) declines and nothing runs, Now approves. With hands-free on (the default) there is no pill: the task runs.
 2. **No key for the selected model.** The app refuses the turn and asks for the key in a pill. Check Settings > Models.
 3. **Dry-run mode.** If the mode row (popover or Settings) shows Dry run, every request only shows what it would do and never clicks or types. Switch to Background or Drive.
 4. **Background mode.** It acts through the Accessibility API (presses buttons, inserts text) and never moves the pointer — "close tabs" presses Cmd+W with no visible cursor. Switch to Drive if you want the pointer (Drive needs its own consent, which is off until you allow it).

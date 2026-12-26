@@ -28,6 +28,7 @@ async def run_task(mode="dry-run", approve=True, stop_when=None):
     confirmation, half a second later, then Stop)."""
     seen = []
     async with client(mode, platform="macos") as (ws, s):
+        s.hands_free = False  # recorded pill/decline mechanics, classic posture
         await send(ws, "input.text.append", text="do the task")
         declined_at = None
         loop = asyncio.get_running_loop()

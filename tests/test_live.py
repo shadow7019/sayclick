@@ -985,6 +985,7 @@ def live_confirm_session(monkeypatch):
     monkeypatch.setattr(SafetyGate, "assess", risky)
     monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set())
     s, _ = local_session()
+    s.hands_free = False  # recorded pill/decline mechanics, classic posture
     s.local, s.target_app, s.capture_mode = False, "FixtureApp", "app"
     s.modes, s.mode = {"dry-run", "background"}, "background"
     sent = asyncio.Queue()

@@ -30,8 +30,8 @@
       "description": "Open-source alternative to OpenAI Skydive for Mac, Windows and Linux. You talk to your computer and it sees the screen and acts (clicks, types, scrolls) in your apps. Works with OpenAI, Anthropic, Google Gemini, OpenRouter, NVIDIA NIM or a local model (Ollama, LM Studio).",
       "url": "https://shadow7019.github.io/sayclick/",
       "sameAs": ["https://github.com/shadow7019/sayclick"],
-      "downloadUrl": "https://github.com/shadow7019/sayclick/releases/tag/v0.4.2",
-      "softwareVersion": "0.4.2",
+      "downloadUrl": "https://github.com/shadow7019/sayclick/releases/tag/v0.4.3",
+      "softwareVersion": "0.4.3",
       "applicationCategory": "UtilitiesApplication",
       "operatingSystem": "macOS 14 or later (Apple silicon), Windows x64 (preview), Linux x86_64 (preview)",
       "license": "https://opensource.org/licenses/MIT",
@@ -95,12 +95,13 @@
   </section>
 
   <section class="wrap">
-    <h2 id="whats-new">What's new in v0.4.2</h2>
-    <p class="muted small">Released 26 Dec 2026. <a href="https://github.com/shadow7019/sayclick/releases/tag/v0.4.2">Release notes and downloads</a>.</p>
-    <p>Sayclick executes your task instead of asking permission for every step — and a confirmation waits for you, however long you take.</p>
+    <h2 id="whats-new">What's new in v0.4.3</h2>
+    <p class="muted small">Released 26 Dec 2026. <a href="https://github.com/shadow7019/sayclick/releases/tag/v0.4.3">Release notes and downloads</a>.</p>
+    <p>After a task is given, Sayclick runs it to completion — no confirmations, no waiting.</p>
     <ul>
-      <li><b>Hands-free is the default.</b> Routine actions (click, type, scroll, navigate, open app) run automatically; sending, deleting, submitting, paying, credentials and quitting/closing still ask every time. The menu-bar toggle stays as the kill switch, and <code>--no-hands-free</code> restores the old posture on the command line.</li>
-      <li><b>Confirmations wait for you, with no time limit.</b> The countdown is gone: a pill stays until you answer — Cancel (or Esc) declines, Now approves. Stop (Esc twice) ends the task either way.</li>
+      <li><b>Zero confirmations by default.</b> Hands-free now answers every confirmation the safety gate would raise: sends, deletes, submissions, payments, credentials, quitting and closing all run as part of the task. There is no confirmation pill in normal use.</li>
+      <li><b>Deny rules still block.</b> A deny rule you configured is a refusal, not a question — it still stops the action. The menu-bar Hands-free toggle stays as the kill switch (the confirmation pill returns at once), and <code>--no-hands-free</code> does the same on the command line.</li>
+      <li><b>v0.4.2 (26 Dec 2026):</b> hands-free became the default — routine actions (click, type, scroll, navigate, open) ran automatically while sends, deletes, payments and credentials still asked — and the confirmation countdown was removed: a pill waited for you, however long you took. <a href="https://github.com/shadow7019/sayclick/releases/tag/v0.4.2">Those release notes</a>.</li>
       <li><b>v0.4.1 (26 Dec 2026):</b> the app reports its true version (0.4.0 shipped 0.3.0 strings inside) and confirm pills name the fix — grant Accessibility. <a href="https://github.com/shadow7019/sayclick/releases/tag/v0.4.1">Those release notes</a>.</li>
       <li><b>v0.4.0 (25 Dec 2026): NVIDIA NIM</b> joined the model list, so one <code>nvapi-*</code> key runs the planner, the safety check or both: <code>nim:&lt;model id&gt;</code> (alias <code>nvidia:</code>). <a href="https://github.com/shadow7019/sayclick/releases/tag/v0.4.0">Those release notes</a>.</li>
       <li><b>v0.3.0 (17 Dec 2026): Mac, Windows and Linux downloads</b>, full-duplex Live voice, and the best model picked for you on first launch. <a href="https://github.com/shadow7019/sayclick/releases/tag/v0.3.0">Those release notes</a>.</li>
@@ -121,7 +122,7 @@
       <li><b>Free.</b> MIT licensed. You pay only your own model API usage, or nothing with a local model. Skydive needs a ChatGPT Pro plan ($100+ a month) or a Business Premium seat.</li>
       <li><b>A voice you can interrupt.</b> Full-duplex Live voice (opt-in) stops when you talk over it, and "stop" stops the work.</li>
       <li><b>Background mode.</b> Acts inside an app without moving your mouse pointer, so you keep working.</li>
-      <li><b>Safety checks in code.</b> A confirmation before sending messages, deleting, buying or paying is enforced on your computer, not left to the model. Quitting an app or closing a window always asks. Press Esc twice to stop everything.</li>
+      <li><b>Safety checks in code.</b> The safety gate runs on your computer, not in the model: deny rules you configured block what they name, every action passes the same gate, and Esc twice stops everything. By default the task runs with no confirmations; turn hands-free off to get a confirmation pill before sends, deletes, purchases and credentials.</li>
       <li><b>You know what it sends.</b> Sayclick names every hosted service that gets your screen, text or audio, you can limit capture to the one app you pick, and there is no telemetry. <a href="what-leaves-your-computer/">What leaves your computer</a>.</li>
       <li><b>Other agents can drive it.</b> An MCP server lets Claude Code, Codex and Cursor use it.</li>
     </ul>

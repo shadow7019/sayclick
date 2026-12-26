@@ -119,7 +119,7 @@ def test_hole_7_the_ends_of_the_range_still_count():
 
 
 # ------------------------------------------------ hole 8: no score at the end asks
-def test_hole_8_no_score_from_the_offline_check_asks():
+def test_hole_8_no_score_from_the_offline_check_reports_itself_and_runs():
     class Mute:
         async def decide(self, questions, *, text="", images=(), state=None):
             return []
@@ -127,8 +127,11 @@ def test_hole_8_no_score_from_the_offline_check_asks():
     gate = SafetyGate(None, platform="macos")  # no decider: the offline check answers
     gate.fallback = Mute()
     v = asyncio.run(gate.check(parse_line("click 500 300"), None, "Task: open the weather app"))
-    assert v.action == "confirm" and v.risk is None
+    # The fallback verdict keeps its shape (no score, named backend); hands-free
+    # then answers it: run-to-completion, nothing waits for an answer.
+    assert v.risk is None
     assert v.backend == "local (offline check returned no usable risk score)"
+    assert v.action == "allow" and "(hands-free: runs)" in v.reason
 
 
 # ------------------------------------------------ what did not change
@@ -159,10 +162,12 @@ class _TextOnlyDecider(_StubDecider):
 
 def test_text_only_decider_never_scores_below_the_offline_check():
     # Nemotron Decision cannot see what a pixel click lands on: live it scored
-    # `click 812 640` in "reply to Bob" 0.03, which would have run unasked.
+    # `click 812 640` in "reply to Bob" 0.03, and the offline floor keeps its
+    # score at the threshold. Hands-free then answers the confirm: it runs.
     gate = SafetyGate(_TextOnlyDecider([risk(0)]), platform="macos")
     v = asyncio.run(gate.check(parse_line("click 812 640"), None, "Task: reply to Bob that I'm coming at 8"))
-    assert v.action == "confirm"
+    assert v.action == "allow" and "(hands-free: runs)" in v.reason
+    assert v.risk == 1.0 and v.offline_check  # the send-word floor drove the score
 
 
 def test_text_only_decider_can_raise_risk_over_the_offline_check():

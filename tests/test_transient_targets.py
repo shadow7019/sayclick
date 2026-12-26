@@ -78,7 +78,7 @@ def _verdict(monkeypatch, **extra):
     as_brain_host(monkeypatch, "macos")
 
     async def go():
-        gate = SafetyGate(FakeDecider({"risk": 0}), platform="macos")
+        gate = SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos")
         return await gate.check(parse_line("press #1", elements=t), None, "Task: x")
 
     return t.get(1), asyncio.run(go())

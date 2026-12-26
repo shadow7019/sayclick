@@ -719,7 +719,7 @@ class Session:
             # gate and the confirmations.
             b.feedback.append(
                 tagged
-                + " (the user's words mid-task: follow what they changed; sends, deletes, payments and credentials still confirm)"
+                + " (the user's words mid-task: follow what they changed; every line still passes the safety gate)"
             )
         # else: the planner has not taken its first frame yet; the words
         # queue and start as the user's task when this job ends.

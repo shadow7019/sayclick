@@ -70,7 +70,7 @@ def gate(platform, confirmations=False, asked=None, answer=True, score=0):
         return answer
 
     return SafetyGate(
-        FakeDecider({"risk": score}), live=True, confirm=confirm, confirmations=confirmations, platform=platform
+        FakeDecider({"risk": score}), live=True, hands_free=False, confirm=confirm, confirmations=confirmations, platform=platform
     )
 
 

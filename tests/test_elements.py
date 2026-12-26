@@ -179,7 +179,7 @@ def test_gate_sees_what_an_element_is():
     t = table(FIELD, SEARCH, SEND)
 
     async def verdict(line, gate=None):
-        return await (gate or SafetyGate(None, platform="macos")).check(
+        return await (gate or SafetyGate(None, hands_free=False, platform="macos")).check(
             parse_line(line, elements=t), None, "Task: tidy the form"
         )
 
@@ -190,7 +190,7 @@ def test_gate_sees_what_an_element_is():
         assert (await verdict("press #2")).action == "allow"
         assert (await verdict('type #1 "sudo rm -rf /"')).action == "deny"
         assert (await verdict("focus #1")).action == "allow"
-        g = SafetyGate(None, platform="macos")
+        g = SafetyGate(None, hands_free=False, platform="macos")
         await g.check(parse_line("hold shift"), None, "")
         for line in ("focus #1", "press #2", 'type #1 "x"'):
             assert (await verdict(line, g)).action == "allow"  # held input alone no longer asks
@@ -199,10 +199,10 @@ def test_gate_sees_what_an_element_is():
         # in a send task runs, pressing Send asks.
         send_task = "Task: send the email to Bob"
         assert (
-            await SafetyGate(None, platform="macos").check(parse_line("press #2", elements=t), None, send_task)
+            await SafetyGate(None, hands_free=False, platform="macos").check(parse_line("press #2", elements=t), None, send_task)
         ).action == "allow"
         assert (
-            await SafetyGate(None, platform="macos").check(parse_line("press #3", elements=t), None, send_task)
+            await SafetyGate(None, hands_free=False, platform="macos").check(parse_line("press #3", elements=t), None, send_task)
         ).action == "confirm"
         assert describe_command(parse_line("press #3", elements=t)) == 'press #3 (button "Send")'
 
@@ -217,7 +217,7 @@ def test_risk_question_marks_element_text_as_untrusted():
 
     async def run():
         d = FakeDecider()
-        await SafetyGate(d, platform="macos").check(parse_line("press #3", elements=t), None, "Task: tidy")
+        await SafetyGate(d, hands_free=False, platform="macos").check(parse_line("press #3", elements=t), None, "Task: tidy")
         text = d.calls[0]["text"]
         lines = text.split("\n")
         assert lines[0] == "Proposed action: press #3"  # the line itself, nothing from the app
@@ -226,7 +226,7 @@ def test_risk_question_marks_element_text_as_untrusted():
         assert len(name) == 80 + 2  # capped at 80 characters, plus quotes
         assert lines[2] == "Task: tidy"
         d.calls.clear()
-        await SafetyGate(d, platform="macos").check(parse_line("click 5 5"), None, "Task: tidy")
+        await SafetyGate(d, hands_free=False, platform="macos").check(parse_line("click 5 5"), None, "Task: tidy")
         assert "untrusted" not in d.calls[0]["text"]  # pixel lines unchanged
 
     asyncio.run(run())
@@ -252,6 +252,10 @@ async def client(
             await send(ws, "media.frame.meta", seq=17, display=7)
             s = next(iter(hub.sessions))
             await s.ring.wait_first()
+            # Recorded gate mechanics (which lines ask, pill flows, decline
+            # paths) run under the classic posture; hands-free rules are
+            # owned by tests/test_hands_free.py and the direct-gate tests.
+            s.hands_free = False
             yield ws, s
 
 

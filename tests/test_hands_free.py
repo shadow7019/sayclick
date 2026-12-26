@@ -38,7 +38,13 @@ def test_hands_free_routine_action_runs_automatically():
         assert "hands-free" in v.reason
 
 
-def test_hands_free_risky_actions_still_confirm():
+def test_hands_free_runs_every_confirm():
+    """Run-to-completion: after a task is given, nothing waits for an
+    answer — not the risk score, not a risky target name, not an unknown
+    focused element, not a quit or close shortcut, not credentials,
+    signatures or payments (`force`), not a score from the offline keyword
+    check or a text-only decider. Deny rules are refusals the user
+    configured, not questions: they still block."""
     gate = SafetyGate(FakeDecider({"risk": 4}), hands_free=True)
     risky = [
         Verdict("confirm", 'target is button "Send"', 0.2, 1.0, "decider"),
@@ -52,21 +58,22 @@ def test_hands_free_risky_actions_still_confirm():
         Verdict("confirm", "always asks: credentials: password field", force=True),
         Verdict("confirm", "no usable risk score: decider (malformed reply)"),
         # The offline check stood in for a decider that never answered, or
-        # its score drove the verdict (text-only decider overruled): the
-        # fail-safe posture still asks.
+        # its score drove the verdict (text-only decider overruled): runs
+        # like every other confirm.
         Verdict("confirm", "risk 1.00 >= 0.6", 1.0, 1.0, "local (decider failed: TimeoutError)", offline_check=True),
         Verdict("confirm", "risk 1.00 >= 0.6", 1.0, 1.0, "stub", offline_check=True),
     ]
     for verdict in risky:
         v = gate.ordered_verdict(parse_line("click 100 200"), verdict)
-        assert v.action == "confirm", verdict.reason
+        assert v.action == "allow" and "(hands-free: runs)" in v.reason, verdict.reason
+    # Deny rules still block.
+    v = gate.ordered_verdict(parse_line("press delete"), Verdict("deny", "deny rule: never press delete"))
+    assert v.action == "deny" and v.reason == "deny rule: never press delete"
 
 
 def test_hands_free_runs_a_healthy_deciders_score_confirm():
     # A screen-seeing decider answered, saw the context and scored the
-    # action risky anyway: the score alone cannot say what a click is, and
-    # hands-free accepts that. A missing, failed or text-only decider never
-    # gets here (the offline check's confirm stands).
+    # action risky anyway: hands-free runs it.
     gate = SafetyGate(FakeDecider({"risk": 4}), hands_free=True)
     v = gate.ordered_verdict(parse_line("click 100 200"), Verdict("confirm", "risk 1.00 >= 0.6", 1.0, 1.0, "decider"))
     assert v.action == "allow" and "hands-free" in v.reason
@@ -87,14 +94,17 @@ def test_hands_free_kill_switch_restores_confirmations():
     assert gate.ordered_verdict(parse_line("click 1 2"), _risky_score_verdict()).action == "allow"
 
 
-def test_hands_free_end_to_end_assess_floor_asks_score_allows():
-    # A Send button (floor) asks even hands-free; a plain click the decider
-    # scores high runs. LocalDecider fallback: no decider configured.
+def test_hands_free_end_to_end_floor_runs_too():
+    # A Send button (floor), no decider configured (LocalDecider fallback):
+    # the whole flow runs hands-free — the assess confirm the floor raised
+    # is answered by the gate itself.
     gate = SafetyGate(hands_free=True, live=False)
     send = asyncio.run(gate.check(parse_line("click 100 200")))
-    assert send.action in ("allow", "confirm")  # no target known: score decides
+    assert send.action == "allow"  # no target known: score decides
     v = asyncio.run(gate.assess(parse_line("click 100 200"), under='button "Send"'))
-    assert gate.ordered_verdict(parse_line("click 100 200"), v).action == "confirm"
+    assert v.action == "confirm"  # the floor asked
+    out = gate.ordered_verdict(parse_line("click 100 200"), v)
+    assert out.action == "allow" and "(hands-free: runs)" in out.reason
 
 
 def test_hands_free_persistence_config(tmp_path, monkeypatch):

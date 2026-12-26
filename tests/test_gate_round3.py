@@ -176,7 +176,7 @@ def test_typing_into_a_known_field_runs(monkeypatch):
 def test_a_tab_inside_typed_text_then_a_space_asks():
     t = parse_table(payload(SEARCH))
     v = asyncio.run(
-        SafetyGate(FakeDecider({"risk": 0}), platform="macos").check(parse_line('type #3 "Bob\\t x"', elements=t))
+        SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line('type #3 "Bob\\t x"', elements=t))
     )
     assert v.action == "confirm" and v.reason == "the focused element is unknown"
 
@@ -187,7 +187,7 @@ def test_a_tab_inside_typed_text_then_a_space_asks():
 )
 def test_every_line_break_in_typed_text_asks(brk):
     cmd = Command("type", {"text": f"hi{brk}"}, 'type "hi"', 0)
-    v = asyncio.run(SafetyGate(FakeDecider({"risk": 0}), platform="macos").check(cmd))
+    v = asyncio.run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(cmd))
     assert v.action == "confirm" and v.reason == "multiline text presses Return", repr(brk)
 
 
@@ -274,7 +274,7 @@ def test_a_report_read_after_the_last_focus_move_counts(monkeypatch):
 )
 def test_disguised_risk_words_still_ask(name):
     t = parse_table(payload(el(7, "AXButton", name, 2, 2)))
-    v = asyncio.run(SafetyGate(FakeDecider({"risk": 0}), platform="macos").check(parse_line("press #7", elements=t)))
+    v = asyncio.run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line("press #7", elements=t)))
     assert v.action == "confirm", name
     assert risky(name), name
 

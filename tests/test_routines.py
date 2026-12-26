@@ -94,7 +94,13 @@ async def app(tmp_path, monkeypatch, *, mode="dry-run", enabled=True):
     client = App(tmp_path)
     try:
         await client.session.create(
-            dict(mode=mode, modes=[mode], target_app="FixtureApp", capabilities=["routines"] if enabled else [])
+            dict(
+                mode=mode,
+                modes=[mode],
+                target_app="FixtureApp",
+                capabilities=["routines"] if enabled else [],
+                hands_free=False,  # recorded routine confirm/replay semantics
+            )
         )
         client.frame(FIELD, BUTTON, SEND)
         yield client

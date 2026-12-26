@@ -57,7 +57,7 @@ def _brain(script, answers=(), confirmations=False, step_done=0.1, **cfg):
         ring=ring,
         executor=Executor(backend, clock, ks),
         gate=SafetyGate(
-            decider, live=True, confirm=confirm, confirmations=confirmations, mode="mutating", platform="macos"
+            decider, live=True, hands_free=False, confirm=confirm, confirmations=confirmations, mode="mutating", platform="macos"
         ),
         clock=clock,
         killswitch=ks,

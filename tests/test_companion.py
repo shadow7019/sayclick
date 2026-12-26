@@ -78,6 +78,7 @@ FIELD_FOCUS = dict(held=[], frontmost_app=None, pointer=dict(x=1, y=1), ax_focus
 def test_insert_types_through_the_gate_in_dry_run():
     async def run(focus):
         async with client() as (ws, s):
+            s.hands_free = False  # recorded gate/confirm mechanics, classic posture
             if focus:
                 await send(ws, "client.state", **FIELD_FOCUS)
             await send(ws, "answer.insert", text="The meeting is at 3 pm.\nBring the slides.")
@@ -125,6 +126,7 @@ def test_insert_waits_for_the_user_when_the_gate_asks(monkeypatch):
 
     async def run():
         async with client("background") as (ws, s):
+            s.hands_free = False  # recorded pill mechanics, classic posture
             await send(ws, "answer.insert", text="Pay the invoice now")
             assert (await until(ws, "computer.safety.finished"))["outcome"] == "confirm"
             q = await until(ws, "confirm.request")

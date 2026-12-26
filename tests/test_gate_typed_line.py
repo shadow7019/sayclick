@@ -20,7 +20,7 @@ TERMINAL = 'text area "Terminal"'
 
 def run(lines, platform="macos", **kw):
     """Assess and finalize each line in order, as the brain does."""
-    g = SafetyGate(platform=platform, **kw)
+    g = SafetyGate(hands_free=False, platform=platform, **kw)
 
     async def go():
         out = []
@@ -92,7 +92,7 @@ def test_deny_holds_with_confirmations_off_and_confirm_turns_into_allow(monkeypa
 
 def test_it_only_escalates(monkeypatch):
     as_brain_host(monkeypatch, "macos")
-    g = SafetyGate(platform="macos")
+    g = SafetyGate(hands_free=False, platform="macos")
     g.typed_line = "sayclick run --live"
     cmd = parse_line("press return")
     assert g.ordered_verdict(cmd, Verdict("deny", "x")).reason == "x"
@@ -104,7 +104,7 @@ def test_it_only_escalates(monkeypatch):
 def test_checking_twice_is_the_same(monkeypatch):
     # The server's gate runs ordered_verdict before its own finalize does.
     as_brain_host(monkeypatch, "macos")
-    g = SafetyGate(platform="macos")
+    g = SafetyGate(hands_free=False, platform="macos")
     g.typed_line = "su"
     cmd = parse_line('type "do ls\\n"')
     first = g.ordered_verdict(cmd, Verdict("allow"))
@@ -114,7 +114,7 @@ def test_checking_twice_is_the_same(monkeypatch):
 
 def test_a_line_that_does_not_run_is_not_part_of_the_line(monkeypatch):
     as_brain_host(monkeypatch, "macos")
-    g = SafetyGate(platform="macos", live=True)  # no confirm callback: every ask is a no
+    g = SafetyGate(hands_free=False, platform="macos", live=True)  # no confirm callback: every ask is a no
     asyncio.run(g.finalize(parse_line('type "sayclick run "'), Verdict("confirm", "x")))
     assert g.typed_line == ""
     asyncio.run(g.finalize(parse_line('type "ls"'), Verdict("allow")))
@@ -124,7 +124,7 @@ def test_a_line_that_does_not_run_is_not_part_of_the_line(monkeypatch):
 
 def test_a_line_over_the_cap_asks_on_return(monkeypatch):
     as_brain_host(monkeypatch, "macos")
-    g = SafetyGate(platform="macos")
+    g = SafetyGate(hands_free=False, platform="macos")
     for _ in range(TYPED_LINE_CAP // 1000 + 1):
         asyncio.run(g.finalize(parse_line('type "' + "a" * 1000 + '"'), Verdict("allow")))
     assert len(g.typed_line) == TYPED_LINE_CAP and g.typed_overflow
@@ -186,7 +186,7 @@ def test_a_continued_line_is_read_as_the_shell_joins_it(monkeypatch, lines):
 
 def test_joining_never_drops_the_space_reading():
     # `sudo \` Return `ls`: the space join still sees sudo.
-    g = SafetyGate(platform="macos")
+    g = SafetyGate(hands_free=False, platform="macos")
     assert g.text_rules("sudo\\\nls").action == "deny"
     assert g.text_rules("su\\\ndo ls").action == "deny"
     assert g.text_rules("su\\\r\ndo ls").action == "deny"

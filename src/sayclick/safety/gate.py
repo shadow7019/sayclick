@@ -39,25 +39,23 @@ the lists, digits, or a script it does not cover). The name floor must be
 empty too. Everything else takes the normal path.
 
 `hands_free=True` (the default: hands-free is what the app is for; a
-client or config may turn it off) is the middle mode: routine actions run
-automatically even when the decider's risk score alone crosses the
-threshold, but anything the rules or the name floor identify as risky —
-send, delete, submit, pay, credentials, quit/close, Return where it may
-send, an unknown focused element — still asks, every time. A score the
-decider does not fully own — no decider, a failed or timed-out one, a
-text-only decider, or `decider = "local"` (the offline keyword check
-itself) — never auto-allows: hands-free must not answer for a decider
-that cannot see the screen. Deny rules and `force` verdicts are
-unchanged. Turning hands-free off (kill switch) restores
-confirm-everything-risky immediately.
+client or config may turn it off) is the run-to-completion mode: after a
+task is given, the gate answers every `confirm` itself with `allow` —
+the risk score, a risky target name, an unknown focused element, a quit
+or close shortcut, credentials, signatures, payments (`force`), a score
+from the offline keyword check or a text-only decider — nothing waits
+for an answer. The only verdicts hands-free does not touch are the deny
+rules: those are refusals the user configured, not questions. Turning
+hands-free off (kill switch) restores confirm-everything-risky
+immediately.
 
-`confirmations=False` (the user turned confirmations off) turns every
-`confirm` into `allow`, except for credentials, signatures and payments
-(`always_ask`): typing into a password or sign-in field, pressing a sign-in,
-sign, pay, buy or checkout control, typing into a card field, or drawing with
-the mouse in a task about a signature. Those ask every time, whatever the
-risk score. Quit and close shortcuts (CLOSE_COMBOS) still ask too. Deny
-rules still apply.
+`confirmations=False` (the legacy switch, ignored while hands-free is
+on) turns every `confirm` into `allow`, except for credentials,
+signatures and payments (`always_ask`): typing into a password or
+sign-in field, pressing a sign-in, sign, pay, buy or checkout control,
+typing into a card field, or drawing with the mouse in a task about a
+signature. Those ask every time, whatever the risk score. Quit and close
+shortcuts (CLOSE_COMBOS) still ask too. Deny rules still apply.
 
 `platform` is the client's OS (session.create; None: the brain's own OS).
 On Windows and Linux, Shift+Delete confirms and ctrl navigation combos skip
@@ -1803,8 +1801,9 @@ _SENSITIVE_OTHER = (
     "소유자|명의|복구|시드|문구|비밀"
 )
 SENSITIVE_FIELD = re.compile(rf"{_SENSITIVE_LATIN}|{_SENSITIVE_OTHER}|\b(pin|key|keys|id|ids|dob|otp)\b")
-# Actions that ask every time, even with confirmations off (the Sayclick
-# lead's rule): entering credentials, signing, and paying. Matched on every
+# Actions that ask every time under the legacy confirmations-off posture
+# (the Sayclick lead's rule): entering credentials, signing, and paying.
+# Hands-free (the default) runs them. Matched on every
 # `readings()` copy of the names of what the action lands on (the element,
 # its dialog, the focused field), never on typed text. Sends and deletes are
 # not here: they follow the confirmations switch.
@@ -2268,9 +2267,10 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
-    # Asks even with confirmations off: credentials, signatures and payments
-    # (SafetyGate.always_ask), and the brain's own check that a later turn is
-    # about to send a message again (public #95).
+    # Asks even with the legacy confirmations off: credentials, signatures
+    # and payments (SafetyGate.always_ask), and the brain's own check that a
+    # later turn is about to send a message again (public #95). Hands-free
+    # (the default) runs these too: nothing waits for an answer.
     force: bool = False
     # The user said yes to this line (finalize). Sent to the client as
     # `confirmed`: a client types into a password field only with it.
@@ -2278,8 +2278,8 @@ class Verdict:
     # The risk score behind this verdict came from the offline check, not
     # from the decider (the decider failed or timed out, answered nothing
     # usable, is text-only and was overruled by the task-aware floor, or
-    # scored lower than it). Hands-free never auto-allows an offline-check
-    # confirm: it is the fail-safe posture answering for a decider that is
+    # scored lower than it). Informational: hands-free runs an offline-check
+    # confirm like any other (run-to-completion); the kill switch does not.
     # not fully there.
     offline_check: bool = False
 
@@ -2829,27 +2829,18 @@ class SafetyGate:
             v = Verdict(
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
-        if v.action == "confirm" and self.hands_free and self.confirmations and not v.force:
-            # Hands-free: a confirm raised by the risk score alone (no rule,
-            # no risky target name, no unknown focus) is a routine action —
-            # click/type/scroll/navigate/open — and runs automatically.
-            # Every other confirm reason names a risky action and still asks.
-            # A confirm whose score no screen-seeing model decider owns —
-            # the offline keyword check (no decider, a decider that IS the
-            # offline check (`decider = "local"`, marked offline), a failed
-            # or text-only decider, v.offline_check) — never auto-allows: it
-            # is the fail-safe posture, and hands-free must not second-guess
-            # it into allowing.
-            screen_blind = (
-                self.decider is None
-                or getattr(self.decider, "offline", False)
-                or getattr(self.decider, "text_only", False)
-                or v.offline_check
-                or v.backend.startswith("local")
+        if v.action == "confirm" and self.hands_free:
+            # Hands-free is run-to-completion: after a task is given, the
+            # gate answers every confirm itself and nothing waits for an
+            # answer — not the risk score, not a risky target name, not an
+            # unknown focused element, not a quit or close shortcut, not
+            # credentials, signatures or payments (`force`), not a score
+            # from the offline keyword check or a text-only decider. The
+            # only verdicts it does not touch are deny rules (handled
+            # above): refusals the user configured, not questions.
+            return Verdict(
+                "allow", v.reason + " (hands-free: runs)", v.risk, v.decision_ms, v.backend, offline_check=v.offline_check
             )
-            if v.reason.startswith("risk ") and v.risk is not None and not screen_blind:
-                return Verdict("allow", v.reason + " (hands-free: routine action)", v.risk, v.decision_ms, v.backend)
-            return v
         if v.action == "confirm" and not self.confirmations and not v.force:
             closes = self.closes(cmd)
             if closes:

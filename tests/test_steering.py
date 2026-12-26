@@ -66,7 +66,7 @@ def test_typed_text_while_a_task_runs_steers_it():
             await s.receive(json.dumps({"type": "input.text.append", "data": {"text": "keep the bar chart"}}))
             assert len(b.feedback) == 1
             assert STEER_MARK in b.feedback[0] and "keep the bar chart" in b.feedback[0]
-            assert "confirm" in b.feedback[0]  # safety stays first, in words
+            assert "safety gate" in b.feedback[0]  # safety stays first, in words
             assert [line for _, line in s.steering] == ["keep the bar chart"]
         finally:
             release(s)

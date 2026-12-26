@@ -132,7 +132,7 @@ struct SettingsView: View {
             Toggle(isOn: $state.handsFree) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Hands-free: run routine actions automatically")
-                    Text("Clicks, typing, scrolling and navigation run without asking. Sending, deleting, submitting, paying or entering a password still ask every time. Turn off here or in the menu bar to stop hands-free at once.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("After a task is given it runs to completion — nothing asks, sends, deletes, payments and passwords included. Deny rules you set still block. Turn off here or in the menu bar to bring confirmations back at once.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             LabeledContent("Confirmations") {

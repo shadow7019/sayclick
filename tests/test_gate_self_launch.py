@@ -88,7 +88,7 @@ def verdict(monkeypatch, line: str, platform: str = "macos", **kw) -> str:
     # As in the report: the client reports focus in a terminal, and the
     # decider scores the typing 0.
     as_brain_host(monkeypatch, platform)
-    gate = SafetyGate(FakeDecider({"risk": 0}), platform=platform, **kw)
+    gate = SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform=platform, **kw)
     cmd = parse_line(line)
 
     async def run():

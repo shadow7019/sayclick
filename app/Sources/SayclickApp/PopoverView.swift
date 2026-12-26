@@ -254,7 +254,7 @@ struct PopoverView: View {
                 Circle().fill(state.handsFree ? P.canopy : P.ink3).frame(width: 6, height: 6)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Hands-free").font(T.label).foregroundStyle(P.ink)
-                    Text(state.handsFree ? "Routine actions run automatically; risky ones still ask" : "Ask before risky actions")
+                    Text(state.handsFree ? "Runs the task — nothing asks" : "Ask before risky actions")
                         .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
                 }
                 Spacer()

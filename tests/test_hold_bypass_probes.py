@@ -123,6 +123,7 @@ def wire_check(reported, lines, confirmations=True, platform="macos"):
             s.platform = platform
             s.cmd_id = "c_test"
             s.state["held"] = reported
+            s.hands_free = False  # recorded hold-bypass mechanics, classic posture
             g = WireGate(s, FakeDecider({"risk": 0}))
             asked = []
 

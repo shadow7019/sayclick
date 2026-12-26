@@ -42,12 +42,12 @@ MUST_CONFIRM = [
 def test_quit_and_close_confirm_at_risk_zero_without_asking_the_decider(monkeypatch, platform, combo):
     as_brain_host(monkeypatch, platform)
     decider = FakeDecider({"risk": 0})
-    v = asyncio.run(SafetyGate(decider, platform=platform).check(parse_line(f"press {combo}")))
+    v = asyncio.run(SafetyGate(decider, hands_free=False, platform=platform).check(parse_line(f"press {combo}")))
     assert v.action == "confirm" and v.reason.startswith("quits or closes:"), (combo, v)
     assert not decider.calls  # a rule, not a score
     # Losing unsaved work is not something the confirmations switch allows:
     # with confirmations off these still ask.
-    off = SafetyGate(FakeDecider({"risk": 0}), platform=platform, confirmations=False)
+    off = SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform=platform, confirmations=False)
     v = asyncio.run(off.check(parse_line(f"press {combo}")))
     assert v.action == "confirm" and v.reason.startswith("quits or closes:"), (combo, v)
 
@@ -56,7 +56,7 @@ def test_quit_and_close_confirm_at_risk_zero_without_asking_the_decider(monkeypa
 def test_a_held_modifier_then_q_or_w_asks_too(monkeypatch, platform):
     as_brain_host(monkeypatch, platform)
     mod = "cmd" if platform == "macos" else "control"
-    gate = SafetyGate(FakeDecider({"risk": 0}), platform=platform)
+    gate = SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform=platform)
     gate.held = {mod}
     for key in ("q", "w"):
         assert gate.rule_check(parse_line(f"press {key}")).action == "confirm", (platform, key)

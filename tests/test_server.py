@@ -74,6 +74,9 @@ async def client(mode="dry-run", **create):
             await ws.send(frame())
             await send(ws, "media.frame.meta", seq=17, display=7)
             s = next(iter(hub.sessions))
+            # Recorded confirmation/pill flows run under the classic posture;
+            # hands-free rules are owned by tests/test_hands_free.py.
+            s.hands_free = False
             await s.ring.wait_first()
             yield ws, s
 

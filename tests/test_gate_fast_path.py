@@ -387,7 +387,9 @@ def test_nothing_held_keeps_the_fast_path_on_the_app_client():
 @pytest.mark.parametrize("held", [{"cmd"}, {"mouse"}])
 def test_a_key_held_after_the_fast_check_withdraws_it_at_dispatch(held):
     # Assessed with nothing held; a hold ran before this line was dispatched.
-    g = SafetyGate(FakeDecider({"risk": 0}), platform="macos")
+    # hands_free=False: this tests the withdrawal mechanic (the confirm the
+    # gate raises); hands-free would answer it.
+    g = SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos")
     p = parse_line('type #1 "x"', elements=parse_table(payload(FIELD)))
     v = asyncio.run(g.assess(p, None, "Task: x"))
     assert v.fast and v.action == "allow"

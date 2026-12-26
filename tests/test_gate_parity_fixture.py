@@ -42,7 +42,7 @@ def fixture() -> dict:
 
 
 def _gate(platform: str, gate_held: list[str], mode: str) -> g.SafetyGate:
-    gate = g.SafetyGate(platform=platform, mode=mode)
+    gate = g.SafetyGate(hands_free=False, platform=platform, mode=mode)
     gate.held = set(gate_held)
     return gate
 
@@ -108,7 +108,7 @@ OFF_REASON = "risk 0.90 >= 0.5"  # the generator's confirm verdict
 def _confirmations_off(p: str, gate_held: list[str], cmd: dict, held: list[str]) -> str | None:
     """A confirm with confirmations off: the reason when it still asks (a
     quit or close shortcut), None when it runs."""
-    gate = g.SafetyGate(platform=p, confirmations=False)
+    gate = g.SafetyGate(hands_free=False, platform=p, confirmations=False)
     gate.held = set(gate_held) | set(held)
     v = gate.ordered_verdict(_command(cmd), g.Verdict("confirm", OFF_REASON))
     if v.action == "allow" and v.reason == OFF_REASON + " (confirmations off)":

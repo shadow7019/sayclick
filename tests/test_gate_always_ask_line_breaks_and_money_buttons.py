@@ -62,7 +62,7 @@ def gate(platform, asked=None, answer=True):
             asked.append((cmd.raw, v.reason))
         return answer
 
-    return SafetyGate(FakeDecider({"risk": 0}), live=True, confirm=confirm, confirmations=False, platform=platform)
+    return SafetyGate(FakeDecider({"risk": 0}), hands_free=False, live=True, confirm=confirm, confirmations=False, platform=platform)
 
 
 def verdict(g, cmd, context="", **kw):

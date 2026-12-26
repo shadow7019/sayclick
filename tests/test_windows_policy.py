@@ -28,9 +28,9 @@ def windows_platform(monkeypatch):
 def test_permanent_delete_confirms_before_the_decider(combo):
     cmd = parse_line(f"press {combo}")
     decider = FakeDecider({"risk": 0})
-    assert asyncio.run(gate.SafetyGate(decider).check(cmd)).action == "confirm"
-    assert asyncio.run(gate.SafetyGate(mode="off", live=True).check(cmd)).action == "deny"
-    assert asyncio.run(gate.SafetyGate(mode="off", confirmations=False).check(cmd)).action == "allow"
+    assert asyncio.run(gate.SafetyGate(decider, hands_free=False).check(cmd)).action == "confirm"
+    assert asyncio.run(gate.SafetyGate(hands_free=False, mode="off", live=True).check(cmd)).action == "deny"
+    assert asyncio.run(gate.SafetyGate(hands_free=False, mode="off", confirmations=False).check(cmd)).action == "allow"
     assert not decider.calls
 
 
@@ -80,7 +80,7 @@ def test_close_and_quit_always_confirm(combo):
 )
 def test_windows_shell_denied_even_with_risk_off(text):
     cmd = parse_line(f'type "{text}"')
-    assert asyncio.run(gate.SafetyGate(mode="off").check(cmd)).action == "deny"
+    assert asyncio.run(gate.SafetyGate(hands_free=False, mode="off").check(cmd)).action == "deny"
 
 
 @pytest.mark.parametrize("text", ["please format the document", "delivery date", "Get-ChildItem", "open Start"])
@@ -162,7 +162,7 @@ def test_windows_shell_launches_through_comspec_and_encoded_commands_deny(text):
     decider = FakeDecider({"risk": 0})
     cmd = parse_line("type " + quote(text))
     assert asyncio.run(gate.SafetyGate(decider).check(cmd)).action == "deny", text
-    assert asyncio.run(gate.SafetyGate(mode="off").check(cmd)).action == "deny", text
+    assert asyncio.run(gate.SafetyGate(hands_free=False, mode="off").check(cmd)).action == "deny", text
     assert not decider.calls
 
 
@@ -251,7 +251,7 @@ def test_windows_deny_sees_through_variables_separators_and_call(text):
     decider = FakeDecider({"risk": 0})
     cmd = parse_line("type " + quote(text))
     assert asyncio.run(gate.SafetyGate(decider).check(cmd)).action == "deny", text
-    assert asyncio.run(gate.SafetyGate(mode="off").check(cmd)).action == "deny", text
+    assert asyncio.run(gate.SafetyGate(hands_free=False, mode="off").check(cmd)).action == "deny", text
     assert not decider.calls
 
 

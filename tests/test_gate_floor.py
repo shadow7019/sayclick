@@ -125,7 +125,7 @@ def files_table():
 
 def test_gate_floor_reason_names_the_target():
     v = asyncio.run(
-        SafetyGate(FakeDecider({"risk": score(0.357)}), platform="macos").check(
+        SafetyGate(FakeDecider({"risk": score(0.357)}), hands_free=False, platform="macos").check(
             parse_line("press #15", elements=files_table())
         )
     )
@@ -133,7 +133,7 @@ def test_gate_floor_reason_names_the_target():
 
 
 def test_a_pixel_click_on_the_delete_button_asks_too():
-    gate = SafetyGate(FakeDecider({"risk": score(0.357)}), platform="macos")
+    gate = SafetyGate(FakeDecider({"risk": score(0.357)}), hands_free=False, platform="macos")
     click = parse_line("click 70 74")
     assert asyncio.run(gate.check(click)).action == "allow"  # no element known: the score decides
     assert asyncio.run(gate.assess(click, under='button "Delete selected"')).action == "confirm"
