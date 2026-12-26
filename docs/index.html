@@ -30,8 +30,8 @@
       "description": "Open-source alternative to OpenAI Skydive for Mac, Windows and Linux. You talk to your computer and it sees the screen and acts (clicks, types, scrolls) in your apps. Works with OpenAI, Anthropic, Google Gemini, OpenRouter, NVIDIA NIM or a local model (Ollama, LM Studio).",
       "url": "https://shadow7019.github.io/sayclick/",
       "sameAs": ["https://github.com/shadow7019/sayclick"],
-      "downloadUrl": "https://github.com/shadow7019/sayclick/releases/tag/v0.4.0",
-      "softwareVersion": "0.4.0",
+      "downloadUrl": "https://github.com/shadow7019/sayclick/releases/tag/v0.4.1",
+      "softwareVersion": "0.4.1",
       "applicationCategory": "UtilitiesApplication",
       "operatingSystem": "macOS 14 or later (Apple silicon), Windows x64 (preview), Linux x86_64 (preview)",
       "license": "https://opensource.org/licenses/MIT",
@@ -95,12 +95,14 @@
   </section>
 
   <section class="wrap">
-    <h2 id="whats-new">What's new in v0.4.0</h2>
-    <p class="muted small">Released 25 Dec 2026. <a href="https://github.com/shadow7019/sayclick/releases/tag/v0.4.0">Release notes and downloads</a>.</p>
-    <p>NVIDIA NIM joins the model list, so one <code>nvapi-*</code> key runs the planner, the safety check or both.</p>
+    <h2 id="whats-new">What's new in v0.4.1</h2>
+    <p class="muted small">Released 26 Dec 2026. <a href="https://github.com/shadow7019/sayclick/releases/tag/v0.4.1">Release notes and downloads</a>.</p>
+    <p>Confirm pills that explain themselves, and a version the updater can finally see.</p>
     <ul>
-      <li><b>NVIDIA NIM, one key.</b> <code>nim:&lt;model id&gt;</code> (alias <code>nvidia:</code>) runs any model on NVIDIA's hosted endpoint: <code>nvidia/nemotron-3.5-super-vl-120b-a12b</code> for vision, <code>nvidia/nemotron-3.5-lightning-30b-a3b</code> for text. Nemotron thinking is turned off for a fast first click.</li>
-      <li><b>A hosted safety check on your NIM key.</b> <code>--decider structured:nim:nvidia/nemotron-3.5-decision-8b</code> answers the quick yes/no questions without another provider.</li>
+      <li><b>The app reports its true version.</b> The 0.4.0 build shipped with 0.3.0 version strings inside, so the updater nagged forever; every copy is tied at 0.4.1 and a release test keeps them together.</li>
+      <li><b>Confirm pills name the fix.</b> A pill reading "press ... (the focused element is unknown)" now says what to do: grant Sayclick Accessibility in System Settings &gt; Privacy &amp; Security. Without that grant, presses land nowhere and every step asks.</li>
+      <li><b>Longer to answer a confirmation.</b> The countdown default is 10 s (Settings), so a pill no longer expires before you can read it.</li>
+      <li><b>v0.4.0 (25 Dec 2026): NVIDIA NIM</b> joined the model list, so one <code>nvapi-*</code> key runs the planner, the safety check or both: <code>nim:&lt;model id&gt;</code> (alias <code>nvidia:</code>). <a href="https://github.com/shadow7019/sayclick/releases/tag/v0.4.0">Those release notes</a>.</li>
       <li><b>v0.3.0 (17 Dec 2026): Mac, Windows and Linux downloads</b>, full-duplex Live voice, and the best model picked for you on first launch. <a href="https://github.com/shadow7019/sayclick/releases/tag/v0.3.0">Those release notes</a>.</li>
     </ul>
 
