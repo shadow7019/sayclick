@@ -243,7 +243,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "sayclick-client-core"
-version = "0.3.0"
+version = "0.4.1"
 dependencies = [
  "getrandom",
  "sayclick-protocol",
@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "sayclick-gate"
-version = "0.3.0"
+version = "0.4.1"
 dependencies = [
  "fancy-regex",
  "regex",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "sayclick-lines"
-version = "0.3.0"
+version = "0.4.1"
 dependencies = [
  "sayclick-pycompat",
  "serde_json",
@@ -274,7 +274,7 @@ dependencies = [
 
 [[package]]
 name = "sayclick-protocol"
-version = "0.3.0"
+version = "0.4.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -282,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "sayclick-pycompat"
-version = "0.3.0"
+version = "0.4.1"
 dependencies = [
  "fancy-regex",
 ]

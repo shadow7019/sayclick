@@ -592,6 +592,8 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 `scripts/whats_wrong.sh` in the repo checks all of these on your Mac in one run (settings, key presence, permissions, the brain's log) and names the cause; it never prints a key.
 
+**The model call failed (HTTP 503, "temporarily unavailable").** That is the provider's service being down, not your setup: the brain retries once and then shows the provider's own error. Nothing to fix — pick another model for now in Settings > Models (your saved keys stay put) and try the failed one again later. On NVIDIA NIM, the vision default `nvidia/nemotron-3.5-super-vl-120b-a12b` is the right model id (checked against NVIDIA's live catalogue); when its safety screening is unavailable, type `nim:google/gemma-3-12b-it` or `nim:nvidia/cosmos-reason2-8b` as the model (both multimodal families) or switch to another provider. `scripts/nim_live_check.py` tells you whether the endpoint is reachable, with or without a key.
+
 **Where do my keys go?** The app keeps them in your login Keychain and passes the ones the brain needs (your model's key, the Live model's key, and OpenAI's for voice) to the brain it starts, as environment variables of that one process. A brain you start yourself, and the command line, read your environment instead. Keys are never written to files or logs, and provider errors that echo a key back are scrubbed before they are shown or logged.
 
 **My Ollama-compatible endpoint requires a Bearer key.** Set `OLLAMA_API_KEY` in the environment of the process that starts the brain, and the gateway's URL in the brain's config (`~/.config/sayclick/config.toml`):
