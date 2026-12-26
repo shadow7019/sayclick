@@ -623,10 +623,26 @@ Replace the example URL with your gateway URL; for a gateway on another host, us
 
 ## Roadmap
 
+The [development checklist](DEVELOPMENT.md) holds the priority order. Basic
+functionality comes first, gated by the first acceptance test, "Open Gmail
+in Safari":
+
+1. Combine macOS Accessibility data with screenshots.
+2. Plan–execute–observe–verify behavior.
+3. Check that Gemini and NVIDIA receive usable visual input.
+4. Stop duplicate acknowledgments and possible microphone feedback.
+5. Make responses fully readable.
+6. Permission onboarding for Accessibility, Screen Recording, and the microphone.
+
+After that: the cursor, hands-free polish, and benchmarking (more models in
+[BENCHMARKS.md](BENCHMARKS.md) — the Anthropic, Gemini, ChatGPT and Ollama
+routes are not measured yet).
+
+Further out:
+
 - Signed and notarized app downloads, so you do not need to build the app yourself.
 - MCP server: more tools and remote brains.
 - More providers and decision backends.
-- More models in the benchmarks. [BENCHMARKS.md](BENCHMARKS.md) has task success and median task time for three planners and the offline speed tests, with the raw runs; the Anthropic, Gemini, ChatGPT and Ollama routes are not measured yet.
 
 ## Contributing
 
