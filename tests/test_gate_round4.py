@@ -17,7 +17,7 @@ from sayclick.decide.local import risky
 
 from test_gate_round3 import DELETE, FIELD, REPORT, SEARCH, el, lag, run
 
-UNKNOWN = "(the focused element is unknown)"
+UNKNOWN = "(the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)"
 
 
 # ------------------------------------------------ N1: a typed Tab drops the planned focus

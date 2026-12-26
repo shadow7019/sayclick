@@ -26,7 +26,7 @@ from test_brain import make
 from test_elements import payload
 from test_gate_round3 import DELETE, REPORT, SEARCH, el, run
 
-UNKNOWN = "(the focused element is unknown)"
+UNKNOWN = "(the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)"
 BACKTAB, ESCAPE = "\x19", "\x1b"
 
 

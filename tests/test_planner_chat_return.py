@@ -122,7 +122,7 @@ def test_return_with_unknown_focus_still_asks(monkeypatch):
         decider="fake",
         risk=0.1,
     )
-    assert asked == [(1, "press return (the focused element is unknown)")]
+    assert asked == [(1, "press return (the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)")]
     assert "press return" not in ran
 
 

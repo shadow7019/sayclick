@@ -179,10 +179,17 @@ class WireGate(SafetyGate):
             if verdict.reason.startswith("target is ")
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
+        # Unknown focus asks on every keypress, and the likeliest cause is the
+        # client being unable to read anything at all: no Accessibility grant.
+        # Name the fix on the pill, or the user only sees a question that
+        # expires before they can read it.
+        floor_target = target
+        if target == "the focused element is unknown":
+            target += ": grant Sayclick Accessibility in System Settings > Privacy & Security"
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
         # Credentials, a signature, a payment or a second send: say which, it
         # asks even with confirmations off.
-        if verdict.force and verdict.reason != target:
+        if verdict.force and verdict.reason != floor_target:
             what += f" ({verdict.reason})"
         approved = await s.request(
             key,

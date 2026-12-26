@@ -185,6 +185,7 @@ fi
 banner "Closing tabs, windows and apps always asks"
 printf 'Sayclick ALWAYS confirms before quitting an app or closing a window or tab - even\nwith confirmations off. It shows a pill ("Sayclick wants to close ...") and speaks\nit; %ss later with no answer it says No for you and nothing runs.\n' "$COUNTDOWN"
 note "when you ask for something that closes things, watch for the pill and click Allow; hover pauses the countdown. Settings has the countdown length."
+note "a pill reading \"press ... (the focused element is unknown)\" means Sayclick cannot read focus at all - usually the Accessibility grant: System Settings > Privacy & Security > Accessibility > turn on Sayclick, then restart Sayclick. Without it, every approved press also lands nowhere."
 
 banner "Findings"
 if [ -n "$FINDINGS" ]; then
