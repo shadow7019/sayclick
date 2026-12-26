@@ -20,6 +20,28 @@ public struct DropShape: Shape {
     }
 }
 
+/// SayClick's precise arrow pointer. The visual tip is still (3, 3) in
+/// the 28 pt overlay box, preserving the existing screen-target mapping.
+/// Keep DropShape for app icon/branding; this shape is for the agent only.
+struct AgentPointerShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = min(rect.width, rect.height) / 28
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * k, y: rect.minY + y * k)
+        }
+        var path = Path()
+        path.move(to: p(3, 3))
+        path.addLine(to: p(23, 14))
+        path.addLine(to: p(15, 15.5))
+        path.addLine(to: p(18.5, 23))
+        path.addLine(to: p(14, 25))
+        path.addLine(to: p(10.5, 17.5))
+        path.addLine(to: p(5.5, 23))
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// Inner glyph: pause bars, check or "!".
 struct BuddyGlyph: View {
     let state: BuddyState
@@ -40,7 +62,6 @@ struct BuddyGlyph: View {
             }
         }
         .foregroundStyle(.white)
-        .position(x: 16, y: 16)
         .transition(.scale.combined(with: .opacity))
     }
 }
@@ -61,13 +82,19 @@ public struct BuddyView: View {
         self.burst = burst
     }
 
-    var glow: (Color, CGFloat, CGFloat) {
+    // Separate cursor accent: changing this does not recolor app branding.
+    static let pointerAccent = Color(red: 0.19, green: 0.40, blue: 0.88)
+
+    var pointerTint: Color {
         switch state {
-        case .waiting, .paused: return (Theme.Palette.hold.opacity(0.45), 7, 4)
-        case .error: return (Theme.Palette.cutaway.opacity(0.4), 6, 4)
-        case .working: return (Theme.Palette.canopy.opacity(0.55), 10, 6)
-        default: return (Theme.Palette.canopy.opacity(0.40), 6, 4)
+        case .waiting, .paused: return Theme.Palette.hold
+        case .error: return Theme.Palette.cutaway
+        default: return Self.pointerAccent
         }
+    }
+
+    var glow: (Color, CGFloat, CGFloat) {
+        (pointerTint.opacity(0.35), state == .working ? 6 : 3, 2)
     }
 
     public var body: some View {
@@ -75,13 +102,13 @@ public struct BuddyView: View {
         ZStack {
             if state == .listening {
                 let lv = micLevel
-                Circle().stroke(Theme.Palette.canopy, lineWidth: 1.6)
+                Circle().stroke(Self.pointerAccent, lineWidth: 1.6)
                     .frame(width: 22, height: 22)
                     .scaleEffect(reduce ? 1.3 : 1 + lv * 0.9)
                     .opacity(reduce ? 0.2 + lv * 0.5 : 0.55)
                     .position(x: 16, y: 16)
                 if !reduce {
-                    Circle().stroke(Theme.Palette.canopy, lineWidth: 1.2)
+                    Circle().stroke(Self.pointerAccent, lineWidth: 1.2)
                         .frame(width: 22, height: 22)
                         .scaleEffect(1.3 + lv * 1.3)
                         .opacity(0.22)
@@ -95,25 +122,25 @@ public struct BuddyView: View {
                     .opacity(0.5 * (1 - b / 0.6))
                     .position(x: 16, y: 16)
             }
-            // Two stacked fills so state colour crossfades instead of interpolating gradients.
-            DropShape().fill(Theme.Gradient.body(for: .idle)).opacity(state.usesCanopy ? 1 : 0)
-            DropShape().fill(Theme.Gradient.body(for: state)).opacity(state.usesCanopy ? 0 : 1)
-            if state == .thinking {
-                ShimmerBand(time: time).frame(width: 28, height: 28).clipped().mask(DropShape())
+            AgentPointerShape().fill(pointerTint)
+            if state == .thinking && !reduce {
+                ShimmerBand(time: time).frame(width: 28, height: 28)
+                    .clipped().mask(AgentPointerShape())
             }
-            Ellipse().fill(.white.opacity(0.35)).frame(width: 9, height: 6)
-                .rotationEffect(.degrees(-45)).position(x: 12.5, y: 12.5)
-            if Theme.Accessibility.increaseContrast {
-                DropShape().stroke(Theme.Palette.ink.opacity(0.6), lineWidth: 2.6)
+            AgentPointerShape().stroke(Theme.Palette.ink.opacity(0.8), lineWidth: 3)
+            AgentPointerShape().stroke(.white, lineWidth: 1.5)
+            if state == .paused || state == .waiting || state == .done || state == .error {
+                Circle().fill(state == .done ? Theme.Palette.landed : pointerTint)
+                    .frame(width: 12, height: 12)
+                    .overlay(BuddyGlyph(state: state))
+                    .overlay(Circle().stroke(.white, lineWidth: 1))
+                    .position(x: 21, y: 21)
             }
-            DropShape().stroke(.white.opacity(0.95), lineWidth: 1.6)
-            BuddyGlyph(state: state)
         }
         .frame(width: 28, height: 28)
         .compositingGroup()
         .shadow(color: glow.0, radius: glow.1, y: glow.2)
-        .scaleEffect(1 + 0.035 * breath, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
-        .offset(y: -1.5 * breath)
+        .scaleEffect(1 + 0.035 * breath, anchor: UnitPoint(x: 3 / 28, y: 3 / 28))
         .animation(.easeInOut(duration: Theme.Duration.fast), value: state)
         .accessibilityHidden(true)
     }

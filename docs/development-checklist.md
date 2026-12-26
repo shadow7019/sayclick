@@ -25,6 +25,8 @@ Status: [x] completed/verified at the stated level, [ ] pending. Code implemente
 - [ ] Instrument capture, planner, grounding, injection, verification and interruption latency; measure p50/p95.
 - [ ] Tune screen freshness/backpressure using real latency, cost and visual quality.
 - [ ] Validate target grounding and stale-frame safeguards.
+- [x] Implement a distinct, precise blue agent arrow with hotspot-aligned motion and retained state indicators.
+- [ ] Build and inspect the new cursor on macOS (light/dark, scaled display, listening, working, paused and error states).
 
 ## 2. Provider integration and simple setup
 - [x] Reuse existing NVIDIA NIM adapter and Keychain support.
