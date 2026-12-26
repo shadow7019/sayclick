@@ -5,6 +5,16 @@ Goal: a fast, natural, single-click voice and desktop assistant with its own int
 
 Status: [x] completed/verified at the stated level, [ ] pending. Code implemented is not the same as native validation.
 
+## P0 — Basic functionality (release blockers, supersedes polish)
+Reported on Mac with Gemini and NVIDIA keys: Gmail/Safari targets not recognized, tasks not completed, repeated acknowledgments, cramped answers, missing Accessibility onboarding. Root causes unverified.
+- [ ] Verify permission preflight and onboarding for Accessibility, Screen Recording and Microphone; provide settings links and recheck after grant.
+- [ ] Trace screenshot capture through provider request; reject blank/stale frames and incompatible text-only models with actionable errors.
+- [ ] Combine AX tree, active app/window identity and screenshot grounding; support deterministic app launch and browser navigation when appropriate.
+- [ ] Implement bounded plan-act-observe-verify loop; do not report success without evidence.
+- [ ] Deduplicate final utterances and acknowledgments by turn; prevent playback feedback from creating new user turns.
+- [ ] Provide expandable, scrollable conversation history with full responses.
+- [ ] Native acceptance: open Gmail, switch to existing Safari tab, launch Finder, identify visible controls, answer a screen question, complete a multi-step task; test both Gemini and NVIDIA vision-capable configurations. Record failures and evidence; no simulated pass claims.
+
 ## 0. Comparison and development setup
 - [x] Audit initial SayClick source, published benchmarks and available Skydive documentation.
 - [x] Inventory repository and review core architecture; document remaining gaps in [architecture audit](architecture-audit.md).
