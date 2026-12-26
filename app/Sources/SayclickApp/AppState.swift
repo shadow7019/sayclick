@@ -505,7 +505,11 @@ final class AppState: ObservableObject {
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
         handsFree = d.object(forKey: "handsFree") as? Bool ?? false
-        let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
+        // The brain's own default (ClientSession.confirmCountdown) is 10 s:
+        // a shorter pill is easy to miss, and an always-ask confirm ("close
+        // this tab") that expires answers No and the turn looks like nothing
+        // happened. A saved choice keeps winning.
+        let storedCountdown = d.object(forKey: "countdown") as? Int ?? 10
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true

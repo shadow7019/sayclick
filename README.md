@@ -581,6 +581,16 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 **Do I need an API key?** Not to try it: the Demo model is scripted and runs offline, and a local model through Ollama needs no key. For real work, one OpenRouter key gives you most models; OpenAI, Anthropic and Gemini keys work directly.
 
+**I asked for something (say, "close tabs") and nothing happened.** Work through the list — each one looks exactly like "nothing happened":
+
+1. **A confirmation pill was waiting.** Closing a tab or window, or quitting an app, ALWAYS asks first, even with confirmations off. Sayclick shows a pill ("Sayclick wants to close ...") and announces it; if nobody answers before the countdown runs out (10 s, Settings), it answers No for you and nothing runs. Watch for the pill and click Allow; hovering it pauses the countdown.
+2. **No key for the selected model.** The app refuses the turn and asks for the key in a pill. Check Settings > Models.
+3. **Background mode.** It acts through the Accessibility API (presses buttons, inserts text) and never moves the pointer — "close tabs" presses Cmd+W with no visible cursor. Switch to Drive if you want the pointer (Drive needs its own consent, which is off until you allow it).
+4. **Permissions.** Without Screen Recording it cannot see; without Accessibility the presses it sends do nothing. System Settings > Privacy & Security > both, then restart Sayclick.
+5. **The Demo model.** It plans and draws but never clicks or types.
+
+`scripts/whats_wrong.sh` in the repo checks all of these on your Mac in one run (settings, key presence, permissions, the brain's log) and names the cause; it never prints a key.
+
 **Where do my keys go?** The app keeps them in your login Keychain and passes the ones the brain needs (your model's key, the Live model's key, and OpenAI's for voice) to the brain it starts, as environment variables of that one process. A brain you start yourself, and the command line, read your environment instead. Keys are never written to files or logs, and provider errors that echo a key back are scrubbed before they are shown or logged.
 
 **My Ollama-compatible endpoint requires a Bearer key.** Set `OLLAMA_API_KEY` in the environment of the process that starts the brain, and the gateway's URL in the brain's config (`~/.config/sayclick/config.toml`):
