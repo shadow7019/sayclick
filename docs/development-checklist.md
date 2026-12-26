@@ -1,0 +1,54 @@
+# SayClick development checklist
+
+Branch: `improve/live-responsiveness` — do not merge into main until native testing and review.
+Goal: a fast, natural, single-click voice and desktop assistant with its own interface. Use actual model calls and desktop tasks for acceptance, not simulated scores.
+
+Status: [x] completed/verified at the stated level, [ ] pending. Code implemented is not the same as native validation.
+
+## 0. Comparison and development setup
+- [x] Audit SayClick source, published benchmarks and available Skydive documentation.
+- [x] Distinguish real planner fixture data, simulated data and published external benchmarks.
+- [x] Create development branch and verify GitHub write access.
+- [x] Push first development commit (cc7b1f1); main unchanged.
+- [x] Document same-Mac, same-task real-world test protocol in [roadmap](live-experience-roadmap.md).
+- [ ] Measure unmodified SayClick on a real Mac with real providers and compare against Skydive on matched tasks, if accessible.
+
+## 1. Natural Live experience
+- [x] Implement single-click mic start/stop for Live, retaining local-only voice behavior.
+- [x] Wire OpenAI Realtime spoken-response preference through backend startup.
+- [x] Increase active OpenAI screen cadence from 0.5 to 1 fps; retain existing post-action burst behavior.
+- [x] Implement cancellation of local tool tasks on provider interruption.
+- [x] Add offline regression test cases for changes; Python syntax checks performed for the prepared source files.
+- [ ] Run regression suite on combined commit and build Swift application natively.
+- [ ] Verify mic activation, continuous listening, speech overlap, mid-task correction, recovery and stop/takeover on Mac.
+- [ ] Verify tasks continue until observed completion, with no false success or repeated commands.
+- [ ] Instrument capture, planner, grounding, injection, verification and interruption latency; measure p50/p95.
+- [ ] Tune screen freshness/backpressure using real latency, cost and visual quality.
+- [ ] Validate target grounding and stale-frame safeguards.
+
+## 2. Provider integration and simple setup
+- [x] Reuse existing NVIDIA NIM adapter and Keychain support.
+- [x] Add candidate NVIDIA, Qwen and Mistral planner presets and clarify planner versus Live voice capability.
+- [ ] Verify supported model IDs, licenses, vision/function calling and availability against current provider documentation/catalogs.
+- [ ] Build capability-aware provider discovery/model selection and a connection test; keep custom model endpoints.
+- [ ] Validate each advertised preset using actual provider API calls with user-provided keys stored securely on-device.
+- [ ] Add or validate practical local/hosted open-model backends; distinguish native duplex voice from STT → planner → TTS.
+- [ ] Test rate limits, authentication failures, fallback, key isolation, and provider switching without losing task context.
+- [ ] Record quality/latency/cost per tested provider; do not claim universal model compatibility.
+
+## 3. Safety and reliability (release blockers)
+- [ ] Restore required confirmations for consequential actions even in hands-free mode; update descriptions and tests.
+- [ ] Verify user override/cancellation stops further injected input immediately (target p95 ≤250 ms locally).
+- [ ] Test permissions, safe default behavior, irreversible actions, credentials, purchases and message sending with disposable fixtures.
+- [ ] Test untrusted screen content, error recovery and verification failures; no silent false success.
+- [ ] Confirm no keys, raw screen/audio or private logs enter repository or telemetry.
+
+## 4. Real native benchmark and release
+- [ ] Native macOS build and live provider smoke tests (real microphone and display).
+- [ ] Repeat matched browser, text editor, Finder, spreadsheet and settings-navigation scenarios; report completion and error rates.
+- [ ] Compare with published Skydive results separately from any direct measurements; do not infer head-to-head parity.
+- [ ] Fix regressions and document known limitations.
+- [ ] Review development changes and obtain approval before merging main or releasing.
+
+## Current evidence
+The first development commit is present on GitHub; main was unchanged at verification. Native Swift compilation, full regression execution, model API tests, real Mac interaction and direct Skydive parity remain unverified. Update this checklist only when the stated evidence exists.
