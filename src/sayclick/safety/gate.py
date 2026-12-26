@@ -38,24 +38,12 @@ word, a credential, payment, identity or recovery stem in any language of
 the lists, digits, or a script it does not cover). The name floor must be
 empty too. Everything else takes the normal path.
 
-`hands_free=True` (the default: hands-free is what the app is for; a
-client or config may turn it off) is the run-to-completion mode: after a
-task is given, the gate answers every `confirm` itself with `allow` —
-the risk score, a risky target name, an unknown focused element, a quit
-or close shortcut, credentials, signatures, payments (`force`), a score
-from the offline keyword check or a text-only decider — nothing waits
-for an answer. The only verdicts hands-free does not touch are the deny
-rules: those are refusals the user configured, not questions. Turning
-hands-free off (kill switch) restores confirm-everything-risky
-immediately.
-
-`confirmations=False` (the legacy switch, ignored while hands-free is
-on) turns every `confirm` into `allow`, except for credentials,
-signatures and payments (`always_ask`): typing into a password or
-sign-in field, pressing a sign-in, sign, pay, buy or checkout control,
-typing into a card field, or drawing with the mouse in a task about a
-signature. Those ask every time, whatever the risk score. Quit and close
-shortcuts (CLOSE_COMBOS) still ask too. Deny rules still apply.
+Hands-free is enabled by default: allowed routine actions run without a
+prompt, but a confirm verdict always waits for user approval. Hands-free
+never weakens the safety gate, including forced confirmations and denied
+actions. The legacy confirmations-off behavior is available only with
+hands-free off; credentials, payments, signatures, unread targets and other
+forced verdicts still ask even there.
 
 `platform` is the client's OS (session.create; None: the brain's own OS).
 On Windows and Linux, Shift+Delete confirms and ctrl navigation combos skip
@@ -2270,7 +2258,7 @@ class Verdict:
     # Asks even with the legacy confirmations off: credentials, signatures
     # and payments (SafetyGate.always_ask), and the brain's own check that a
     # later turn is about to send a message again (public #95). Hands-free
-    # (the default) runs these too: nothing waits for an answer.
+    # (the default) preserves these confirmations.
     force: bool = False
     # The user said yes to this line (finalize). Sent to the client as
     # `confirmed`: a client types into a password field only with it.
@@ -2278,9 +2266,7 @@ class Verdict:
     # The risk score behind this verdict came from the offline check, not
     # from the decider (the decider failed or timed out, answered nothing
     # usable, is text-only and was overruled by the task-aware floor, or
-    # scored lower than it). Informational: hands-free runs an offline-check
-    # confirm like any other (run-to-completion); the kill switch does not.
-    # not fully there.
+    # scored lower than it). A confirm stays a confirm in hands-free mode.
     offline_check: bool = False
 
 
@@ -2341,7 +2327,7 @@ class SafetyGate:
         self.confirm = confirm
         self.live = live
         self.confirmations = confirmations
-        # Hands-free opt-in (off by default): routine actions auto-run;
+        # Hands-free (on by default): routine actions auto-run;
         # rule/floor/force-identified risky actions still confirm.
         self.hands_free = hands_free
         self.held: set[str] = set()
@@ -2785,8 +2771,7 @@ class SafetyGate:
                 v = Verdict("confirm", f"no usable risk score: {backend}", None, ms, backend)
             elif floor:
                 # Floor first, before the score: the reason must name the
-                # risky target, or hands-free (which auto-runs score-only
-                # confirms) would wave a Send/Delete press through. The
+                # risky target so the approval UI can describe it accurately. The
                 # decider's score varies from call to call. Live, the
                 # same press on button "Delete selected" scored 0.93, 0.70 and
                 # 0.36, and at 0.36 a report was deleted without asking. A
@@ -2803,8 +2788,7 @@ class SafetyGate:
         return await self.finalize(cmd, await self.assess(cmd, frame, context))
 
     def set_hands_free(self, on: bool) -> None:
-        """Opt in/out of hands-free. Off is the kill switch: the next
-        risky-scored action asks again. Takes effect immediately."""
+        """Set hands-free mode. The safety gate still asks for confirm verdicts."""
         self.hands_free = bool(on)
 
     def ordered_verdict(self, cmd: Command, v: Verdict) -> Verdict:
@@ -2830,17 +2814,10 @@ class SafetyGate:
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
         if v.action == "confirm" and self.hands_free:
-            # Hands-free is run-to-completion: after a task is given, the
-            # gate answers every confirm itself and nothing waits for an
-            # answer — not the risk score, not a risky target name, not an
-            # unknown focused element, not a quit or close shortcut, not
-            # credentials, signatures or payments (`force`), not a score
-            # from the offline keyword check or a text-only decider. The
-            # only verdicts it does not touch are deny rules (handled
-            # above): refusals the user configured, not questions.
-            return Verdict(
-                "allow", v.reason + " (hands-free: runs)", v.risk, v.decision_ms, v.backend, offline_check=v.offline_check
-            )
+            # Routine allow verdicts already flow immediately. Never treat a
+            # general instruction to work hands-free as approval for a
+            # specific consequential action or an uncertain target.
+            return v
         if v.action == "confirm" and not self.confirmations and not v.force:
             closes = self.closes(cmd)
             if closes:

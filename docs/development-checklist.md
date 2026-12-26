@@ -39,7 +39,9 @@ Status: [x] completed/verified at the stated level, [ ] pending. Code implemente
 - [ ] Record quality/latency/cost per tested provider; do not claim universal model compatibility.
 
 ## 3. Safety and reliability (release blockers)
-- [ ] Restore required confirmations for consequential actions even in hands-free mode; update descriptions and tests.
+- [x] Implement hands-free confirmation preservation; update README, settings, CLI and safety regression cases. Explicit legacy reduced-confirmation settings remain separate.
+- [x] Run six focused hands-free gate regression functions against repository source on Linux; all pass. Python syntax checks pass.
+- [ ] Execute full safety regression suite and audit all confirmation paths and legacy settings before release.
 - [ ] Verify user override/cancellation stops further injected input immediately (target p95 ≤250 ms locally).
 - [ ] Test permissions, safe default behavior, irreversible actions, credentials, purchases and message sending with disposable fixtures.
 - [ ] Test untrusted screen content, error recovery and verification failures; no silent false success.

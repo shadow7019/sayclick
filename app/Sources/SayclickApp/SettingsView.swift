@@ -126,13 +126,13 @@ struct SettingsView: View {
             Toggle(isOn: $state.confirmRisky) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ask before sending, deleting, paying or entering a password")
-                    Text("Off: Sayclick asks only before quitting an app or closing a window or tab.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Hands-free keeps confirmations on. With both switches off, legacy checks still require approval for forced confirmations and quit or close shortcuts.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             Toggle(isOn: $state.handsFree) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Hands-free: run routine actions automatically")
-                    Text("After a task is given it runs to completion — nothing asks, sends, deletes, payments and passwords included. Deny rules you set still block. Turn off here or in the menu bar to bring confirmations back at once.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Routine allowed actions continue automatically. Risky actions, uncertain targets, payments and credentials still require your approval. Deny rules always block.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             LabeledContent("Confirmations") {

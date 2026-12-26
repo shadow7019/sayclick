@@ -177,9 +177,8 @@ final class AppState: ObservableObject {
     /// on). Off: Sayclick asks only before quitting an app or closing a window
     /// or tab. Sent to the brain in session.create.
     @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
-    /// Hands-free (default on): the task runs to completion — the gate
-    /// answers every confirm itself, nothing waits for an answer; deny
-    /// rules still block. Persisted; shown in the menu bar while on.
+    /// Hands-free (default on): routine actions run automatically, but
+    /// the gate preserves confirmation and deny verdicts. Persisted;
     @Published var handsFree: Bool { didSet { defaults.set(handsFree, forKey: "handsFree"); captureChanged(oldValue != handsFree) } }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }

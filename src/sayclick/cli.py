@@ -1519,14 +1519,13 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--runs-dir")
     r.add_argument("--no-tap", action="store_true", help="disable the input monitor (dry-run only on Windows)")
     r.add_argument(
-        "--no-confirm", action="store_true", help="never ask before sending, deleting, paying or entering credentials"
+        "--no-confirm", action="store_true", help="legacy reduced confirmations (only with --no-hands-free; forced checks still ask)"
     )
     r.add_argument(
         "--hands-free",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="run the task to completion: nothing asks (the default; "
-        "--no-hands-free asks before every risky action)",
+        help="run routine allowed actions automatically while preserving safety confirmations (default)",
     )
     r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
     r.add_argument(

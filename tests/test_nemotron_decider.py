@@ -111,9 +111,8 @@ def test_gate_verdict_has_the_same_shape_as_with_jev():
     assert nemo.backend == f"nemotron:{MODEL}"
 
 
-def test_hands_free_runs_jevs_and_text_only_nemotron_alike():
-    """Hands-free runs the confirm whatever the decider — vision or
-    text-only (run-to-completion); the classic posture asks for both."""
+def test_hands_free_confirms_jevs_and_text_only_nemotron_alike():
+    """Hands-free preserves confirms regardless of decider modality."""
     reply = ok({"answers": {"risk": {"type": "score", "score": 4}}})
 
     def verdict(decider, **gate_kw):
@@ -125,9 +124,9 @@ def test_hands_free_runs_jevs_and_text_only_nemotron_alike():
             )
 
     jev = verdict(JevDecider(api_key="test"))
-    assert (jev.action, jev.risk) == ("allow", 1.0) and "(hands-free: runs)" in jev.reason
+    assert (jev.action, jev.risk) == ("confirm", 1.0)
     nemo = verdict(NemotronDecider())
-    assert (nemo.action, nemo.risk) == ("allow", 1.0) and "(hands-free: runs)" in nemo.reason
+    assert (nemo.action, nemo.risk) == ("confirm", 1.0)
     # The classic posture (kill switch) asks for both.
     for gate in (JevDecider(api_key="test"), NemotronDecider()):
         v = verdict(gate, hands_free=False)
@@ -170,14 +169,14 @@ def test_gate_asks_on_bad_output(reply):
     # A neutral click the offline check alone would allow: a malformed reply
     # must not fall back to it, and must never read as "no risk" — the reply
     # is discarded (risk None, marker in the backend) and the fallback
-    # verdict stands; hands-free then answers it like any confirm.
+    # verdict stands even in hands-free.
     cmd, task = parse_line("click 500 300"), "Task: open the weather app"
     assert asyncio.run(SafetyGate(platform="macos").check(cmd, None, task)).action == "allow"
     with server(reply):
         v = asyncio.run(SafetyGate(NemotronDecider(), platform="macos").check(cmd, None, task))
     assert v.risk is None
     assert v.backend.startswith(f"nemotron:{MODEL} (malformed reply)")
-    assert v.action == "allow" and "(hands-free: runs)" in v.reason
+    assert v.action == "confirm"
 
 
 @pytest.mark.parametrize("reply", list(MALFORMED.values())[:8], ids=list(MALFORMED)[:8])
@@ -190,7 +189,7 @@ def test_speech_check_skips_the_utterance_on_bad_output(reply):
 
 def test_an_unreachable_server_is_a_failed_decider_like_any_other():
     # A decider that fails or times out gets the offline check; only a
-    # reply it sent fails closed. The fallback confirm runs hands-free.
+    # reply it sent fails closed. The fallback confirm still asks.
     def refuse(request):
         raise httpx.ConnectError("connection refused", request=request)
 
@@ -201,7 +200,7 @@ def test_an_unreachable_server_is_a_failed_decider_like_any_other():
             )
         )
     assert v.backend == "local (decider failed: ConnectError)"
-    assert v.action == "allow" and "(hands-free: runs)" in v.reason
+    assert v.action == "confirm"
 
 
 # ------------------------------------------------ no key, nothing leaked
