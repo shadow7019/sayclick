@@ -14,7 +14,9 @@ def _risky_score_verdict():
 
 
 def test_hands_free_on_by_default():
-    gate = SafetyGate()
+    # A screen-seeing decider: with one, hands-free runs its score-alone
+    # confirms (a missing or offline decider would ask; see the risky list).
+    gate = SafetyGate(FakeDecider({"risk": 4}))
     assert gate.hands_free is True
     assert Config().hands_free is True
     v = gate.ordered_verdict(parse_line("click 100 200"), _risky_score_verdict())
@@ -77,7 +79,7 @@ def test_hands_free_deny_still_denies():
 
 
 def test_hands_free_kill_switch_restores_confirmations():
-    gate = SafetyGate(hands_free=True)
+    gate = SafetyGate(FakeDecider({"risk": 4}), hands_free=True)
     assert gate.ordered_verdict(parse_line("click 1 2"), _risky_score_verdict()).action == "allow"
     gate.set_hands_free(False)
     assert gate.ordered_verdict(parse_line("click 1 2"), _risky_score_verdict()).action == "confirm"

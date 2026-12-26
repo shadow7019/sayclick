@@ -91,6 +91,32 @@ def test_answers_have_the_same_shape_as_jev():
 def test_gate_verdict_has_the_same_shape_as_with_jev():
     reply = ok({"answers": {"risk": {"type": "score", "score": 4}}})
 
+    def verdict(decider, **gate_kw):
+        with server(reply):
+            return asyncio.run(
+                SafetyGate(decider, platform="macos", **gate_kw).check(
+                    parse_line("click 500 300"), None, "Task: open the weather app"
+                )
+            )
+
+    # The classic posture: the same verdict shape whatever the decider.
+    nemo = verdict(NemotronDecider(), hands_free=False)
+    jev = verdict(JevDecider(api_key="test"), hands_free=False)
+    assert type(nemo) is type(jev) is Verdict
+    assert (
+        (nemo.action, nemo.risk, nemo.reason)
+        == (jev.action, jev.risk, jev.reason)
+        == ("confirm", 1.0, "risk 1.00 >= 0.6")
+    )
+    assert nemo.backend == f"nemotron:{MODEL}"
+
+
+def test_hands_free_runs_jevs_score_but_asks_text_only_nemotron():
+    """Hands-free runs a screen-seeing decider's score-alone confirm; a
+    text-only decider cannot see what the click lands on, so its confirm
+    stands (the offline floor's posture)."""
+    reply = ok({"answers": {"risk": {"type": "score", "score": 4}}})
+
     def verdict(decider):
         with server(reply):
             return asyncio.run(
@@ -99,14 +125,10 @@ def test_gate_verdict_has_the_same_shape_as_with_jev():
                 )
             )
 
-    nemo, jev = verdict(NemotronDecider()), verdict(JevDecider(api_key="test"))
-    assert type(nemo) is type(jev) is Verdict
-    assert (
-        (nemo.action, nemo.risk, nemo.reason)
-        == (jev.action, jev.risk, jev.reason)
-        == ("confirm", 1.0, "risk 1.00 >= 0.6")
-    )
-    assert nemo.backend == f"nemotron:{MODEL}"
+    jev = verdict(JevDecider(api_key="test"))
+    assert (jev.action, jev.risk) == ("allow", 1.0) and "(hands-free: routine action)" in jev.reason
+    nemo = verdict(NemotronDecider())
+    assert (nemo.action, nemo.risk, nemo.reason) == ("confirm", 1.0, "risk 1.00 >= 0.6")
 
 
 # ------------------------------------------------ fail closed on bad output

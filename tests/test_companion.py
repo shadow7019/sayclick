@@ -116,7 +116,10 @@ def test_insert_waits_for_the_user_when_the_gate_asks(monkeypatch):
     from sayclick.safety.gate import SafetyGate, Verdict
 
     async def risky(self, cmd, frame=None, context="", under="", targets=(), held=(), app=None, screen=(), blind=""):
-        return Verdict("confirm", "risk 0.90 >= 0.6", 0.9)
+        # offline_check=True: the test wants a confirm that asks under
+        # hands-free (a screen-seeing decider's score-alone confirm would
+        # auto-run); this stands for the offline check's judgment.
+        return Verdict("confirm", "risk 0.90 >= 0.6", 0.9, offline_check=True)
 
     monkeypatch.setattr(SafetyGate, "assess", risky)
 

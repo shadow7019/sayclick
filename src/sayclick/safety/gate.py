@@ -43,11 +43,13 @@ client or config may turn it off) is the middle mode: routine actions run
 automatically even when the decider's risk score alone crosses the
 threshold, but anything the rules or the name floor identify as risky —
 send, delete, submit, pay, credentials, quit/close, Return where it may
-send, an unknown focused element — still asks, every time. When the
-decider itself fails or times out, the offline check's verdicts stand
-(never auto-allowed): hands-free must not answer for a model that is not
-there. Deny rules and `force` verdicts are unchanged. Turning hands-free
-off (kill switch) restores confirm-everything-risky immediately.
+send, an unknown focused element — still asks, every time. A score the
+decider does not fully own — no decider, a failed or timed-out one, a
+text-only decider, or `decider = "local"` (the offline keyword check
+itself) — never auto-allows: hands-free must not answer for a decider
+that cannot see the screen. Deny rules and `force` verdicts are
+unchanged. Turning hands-free off (kill switch) restores
+confirm-everything-risky immediately.
 
 `confirmations=False` (the user turned confirmations off) turns every
 `confirm` into `allow`, except for credentials, signatures and payments
@@ -2833,11 +2835,14 @@ class SafetyGate:
             # click/type/scroll/navigate/open — and runs automatically.
             # Every other confirm reason names a risky action and still asks.
             # A confirm whose score no screen-seeing model decider owns —
-            # the offline keyword check (no decider, a failed or text-only
-            # decider, v.offline_check) — never auto-allows: it is the
-            # fail-safe posture, and hands-free must not second-guess it.
+            # the offline keyword check (no decider, a decider that IS the
+            # offline check (`decider = "local"`, marked offline), a failed
+            # or text-only decider, v.offline_check) — never auto-allows: it
+            # is the fail-safe posture, and hands-free must not second-guess
+            # it into allowing.
             screen_blind = (
                 self.decider is None
+                or getattr(self.decider, "offline", False)
                 or getattr(self.decider, "text_only", False)
                 or v.offline_check
                 or v.backend.startswith("local")

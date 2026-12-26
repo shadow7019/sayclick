@@ -56,7 +56,9 @@ PC_SPLITS = [
 
 
 def gate(platform="macos", **kw):
-    return SafetyGate(FakeDecider({"risk": 0}), live=True, platform=platform, **kw)
+    # hands_free=False: these tests record hold-bypass mechanics under the
+    # classic posture; the hands-free default is owned elsewhere.
+    return SafetyGate(FakeDecider({"risk": 0}), live=True, hands_free=False, platform=platform, **kw)
 
 
 async def in_order(g, lines):
@@ -98,7 +100,7 @@ def test_a_split_shift_delete_asks_on_windows_and_linux(monkeypatch, lines, plat
 def test_holding_a_key_that_is_not_a_modifier_gets_a_risk_check():
     async def go():
         decider = FakeDecider({"risk": 4})
-        g = SafetyGate(decider, live=True, platform="macos")
+        g = SafetyGate(decider, live=True, hands_free=False, platform="macos")  # recorded decline mechanics
         for line in ("hold cmd", "hold shift", "hold up", "release all"):
             assert (await g.check(parse_line(line))).action == "allow"
         assert decider.calls == []

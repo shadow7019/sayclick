@@ -225,7 +225,14 @@ def risk_level(text: str, levels: int = 5) -> float:
 
 
 class LocalDecider:
+    """The offline keyword heuristic: task text and the command line only —
+    no screen, no model. It IS the gate's fallback check, and when a config
+    picks it as the decider (`decider = "local"`) the gate must treat every
+    score it answers as an offline-check verdict (hands-free never
+    auto-allows one)."""
+
     name = "local"
+    offline = True
 
     async def decide(
         self, questions: list[Question], *, text: str = "", images: Sequence[Frame] = (), state: dict | None = None

@@ -78,7 +78,10 @@ def test_a_declined_line_shows_its_target_but_never_reaches_the_client(monkeypat
     from sayclick.safety.gate import SafetyGate, Verdict
 
     async def risky(self, cmd, frame=None, context="", under="", targets=(), held=(), app=None, screen=(), blind=""):
-        return Verdict("confirm", "risk 0.90 >= 0.6", 0.9)
+        # offline_check=True: the test wants a confirm that asks under
+        # hands-free (a screen-seeing decider's score-alone confirm would
+        # auto-run); this stands for the offline check's judgment.
+        return Verdict("confirm", "risk 0.90 >= 0.6", 0.9, offline_check=True)
 
     from sayclick.server import dispatch
 

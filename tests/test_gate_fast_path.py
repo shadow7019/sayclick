@@ -340,6 +340,7 @@ def wire_gate_verdicts(reported, lines, gate_held=()):
     async def go():
         s = Session(Config(decider="fake"))
         try:
+            s.hands_free = False  # recorded fast-path/decline mechanics, classic posture
             s.mode = "dry-run"
             s.platform = "macos"
             s.cmd_id = "c_test"
@@ -431,6 +432,9 @@ async def run_task(monkeypatch, script, platform="macos", reply=None, sent=None,
     ran = []
     as_brain_host(monkeypatch, platform)
     async with client(decider="fake", platform=platform) as (ws, s):
+        # Recorded fast-path/decline mechanics under the classic posture:
+        # the gate reads the session's hands_free when the brain is built.
+        s.hands_free = False
         await send(ws, "ax.elements", **payload(FIELD, SEARCH, SEND))
         await asyncio.sleep(0.05)
         await send(ws, "input.text.append", text="Search for Jev")
