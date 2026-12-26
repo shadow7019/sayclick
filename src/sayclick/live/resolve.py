@@ -119,6 +119,7 @@ class Found:
     ms: float
     score: float = 1.0
     role: str = ""
+    frame: Frame | None = None  # exact image used by visual grounding, not serialized
 
     def as_dict(self) -> dict[str, Any]:
         return {"x": self.x, "y": self.y, "label": self.label, "via": self.via, "ms": round(self.ms, 1)}
@@ -384,7 +385,8 @@ class Resolver:
             if pt:
                 self.stats["grounder"] += 1
                 return Found(
-                    pt[0], pt[1], target, f"grounder:{self.grounder.name}", (time.perf_counter() - t0) * 1000, 0.7
+                    pt[0], pt[1], target, f"grounder:{self.grounder.name}", (time.perf_counter() - t0) * 1000, 0.7,
+                    frame=frame,
                 )
         self.stats["miss"] += 1
         return None

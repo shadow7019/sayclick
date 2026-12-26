@@ -127,6 +127,19 @@ REF = re.compile(r'(?:(?<=^)|(?<=[\s(,]))@(?:"([^"]+)"|\'([^\']+)\'|(t\d+)\b)')
 # word right after it: `point "instruction"` is text and stays verbatim.
 REF_VERBS = POINTER | {"point"}
 RAW_TOLERANCE_PX = 16
+MAX_LIVE_REFS = 32
+LIVE_REF_TTL_S = 15.0
+REF_PATCH_RADIUS = 24
+# 1.5 seconds of mono 24 kHz PCM16: do not feed delayed/partial instructions.
+MAX_PENDING_AUDIO_BYTES = 24_000 * 2 * 3 // 2
+
+
+@dataclass
+class LiveRef:
+    found: Found
+    frame: Frame
+    context: tuple
+    created: float
 
 
 @dataclass
@@ -136,6 +149,8 @@ class LiveMetrics:
     frames_skipped: int = 0
     crops_sent: int = 0
     audio_s: float = 0.0
+    audio_backlog_peak_bytes: int = 0
+    audio_overflows: int = 0
     tool_calls: list[dict] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
     decisions: int = 0
@@ -287,7 +302,8 @@ class LiveAgent:
         self.last_tool_t = -1e9
         self.trace: list[dict[str, Any]] = []
         self.metrics = LiveMetrics()
-        self.refs: dict[str, Found] = {}
+        self.refs: dict[str, LiveRef] = {}
+        self.next_ref = 0
         self.tasks: set[asyncio.Task] = set()
         self._tool_tasks: dict[str, asyncio.Task] = {}
         self._cancelled_calls: set[str] = set()
@@ -298,6 +314,9 @@ class LiveAgent:
         self.repeated_calls = 0
         self.loops: list[asyncio.Task] = []
         self.audio_q: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=500)
+        self.audio_pending_bytes = 0
+        self.faulted = False
+        self.fault_task: asyncio.Task | None = None
         self.act_lock = asyncio.Lock()
         # Bumped when an act or draw line is denied. A call queued behind the
         # denied one (waiting on act_lock) sees it change and does not run.
@@ -320,9 +339,9 @@ class LiveAgent:
         await self.backend.connect(LIVE_PROMPT, TOOLS)
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
-            asyncio.create_task(self._events()),
-            asyncio.create_task(self._frames()),
-            asyncio.create_task(self._audio()),
+            asyncio.create_task(self._supervise("events", self._events)),
+            asyncio.create_task(self._supervise("frames", self._frames)),
+            asyncio.create_task(self._supervise("audio", self._audio)),
         ]
 
     async def close(self) -> None:
@@ -330,6 +349,8 @@ class LiveAgent:
         self.cancel_tools()
         # A provider disconnect initiates shutdown from the event loop task itself.
         others = [t for t in self.loops if t is not asyncio.current_task()]
+        if self.fault_task is not None and self.fault_task is not asyncio.current_task():
+            others.append(self.fault_task)
         for t in others:
             t.cancel()
         await asyncio.gather(*others, return_exceptions=True)
@@ -346,19 +367,58 @@ class LiveAgent:
             t.cancel()
         return cancelled
 
-    def feed_audio(self, pcm: bytes) -> None:
-        """Client mic PCM16 24 kHz. Never blocks the receive loop."""
+    def _schedule_fault(self, message: str) -> None:
+        # Set the latch synchronously: nothing more from the partial request
+        # may start while the async stop is being scheduled.
+        if self.closed or self.faulted:
+            return
+        self.faulted = True
+        self.heard_stop = True
+        self.metrics.errors.append(message)
+        self.cancel_tools()
+        self.fault_task = asyncio.create_task(self._stop_fault(message))
+
+    async def _stop_fault(self, message: str) -> None:
+        # Never stop a newer Live session that replaced this one.
+        if self.s.live is not self:
+            return
         try:
-            self.audio_q.put_nowait(pcm)
-        except asyncio.QueueFull:
-            pass
+            await self.s.stop()
+        finally:
+            if self.s.live is self:
+                await self.s.live_stop(disconnected=True, reason=message)
+
+    async def _supervise(self, name: str, pump) -> None:
+        try:
+            await pump()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # Report the failed lane without exposing provider error payloads.
+            self._schedule_fault(f"Live {name} connection failed; restart Live and repeat your instruction.")
+        else:
+            if not self.closed and not self.faulted:
+                self._schedule_fault(f"Live {name} connection ended; restart Live and repeat your instruction.")
+
+    def feed_audio(self, pcm: bytes) -> None:
+        """Client mic PCM16 24 kHz. Never blocks or silently truncates a request."""
+        if self.closed or self.faulted:
+            return
+        if self.audio_pending_bytes + len(pcm) > MAX_PENDING_AUDIO_BYTES or self.audio_q.full():
+            self.metrics.audio_overflows += 1
+            self._schedule_fault("Microphone connection fell behind; restart Live and repeat your instruction.")
+            return
+        self.audio_q.put_nowait(pcm)
+        self.audio_pending_bytes += len(pcm)
+        self.metrics.audio_backlog_peak_bytes = max(self.metrics.audio_backlog_peak_bytes, self.audio_pending_bytes)
 
     # ------------------------------------------------------------------- pumps
     async def _audio(self) -> None:
-        while True:
+        while not self.faulted:
             pcm = await self.audio_q.get()
-            if pcm is None:
+            if pcm is None or self.faulted:
                 return
+            self.audio_pending_bytes -= len(pcm)
             self.metrics.audio_s += len(pcm) / 2 / 24000
             if voiced(pcm):
                 self.last_voice_t = self.s.clock.now()
@@ -450,6 +510,8 @@ class LiveAgent:
 
     async def _on_event(self, ev: LiveEvent) -> None:
         s = self.s
+        if self.faulted:
+            return
         if ev.kind == "tool_call":
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
                 # The same call again (a reconnect that resends it): never a
@@ -611,15 +673,61 @@ class LiveAgent:
         except Exception as exc:
             self.metrics.errors.append(f"tool reply: {exc}"[:200])
 
-    def _ref(self, found: Found) -> str:
-        key = f"t{len(self.refs) + 1}"
-        self.refs[key] = found
+    def _ref_context(self, f: Frame) -> tuple:
+        return (
+            f.width, f.height, f.meta.get("display"), f.meta.get("hold_generation"),
+            getattr(self.s, "target_app", None),
+            getattr(self.s, "state", {}).get("frontmost_app"),
+        )
+
+    def _same_target_pixels(self, old: Frame, new: Frame, found: Found) -> bool:
+        if old.jpeg == new.jpeg:
+            return True
+        x, y = found.x, found.y
+        r = REF_PATCH_RADIUS
+        box = (max(0, x - r), max(0, y - r), min(old.width, x + r + 1), min(old.height, y + r + 1))
+        try:
+            with Image.open(BytesIO(old.jpeg)) as before, Image.open(BytesIO(new.jpeg)) as after:
+                return before.crop(box).convert("RGB").tobytes() == after.crop(box).convert("RGB").tobytes()
+        except Exception:
+            return False
+
+    def _valid_ref(self, key: str) -> Found | None:
+        record = self.refs.get(key)
+        frame = self.s.ring.newest()
+        if record is None or frame is None or self.frame_held(frame):
+            return None
+        if self.s.clock.now() - record.created > LIVE_REF_TTL_S:
+            return None
+        if self._ref_context(frame) != record.context:
+            return None
+        if not self._same_target_pixels(record.frame, frame, record.found):
+            return None
+        return record.found
+
+    def _ref(self, found: Found) -> str | None:
+        latest = self.s.ring.newest()
+        if latest is None or self.frame_held(latest):
+            return None
+        source = found.frame if found.frame is not None else latest
+        if self._ref_context(source) != self._ref_context(latest):
+            return None
+        if not self._same_target_pixels(source, latest, found):
+            return None
+        self.next_ref += 1
+        key = f"t{self.next_ref}"
+        self.refs[key] = LiveRef(found, latest, self._ref_context(latest), self.s.clock.now())
+        while len(self.refs) > MAX_LIVE_REFS:
+            self.refs.pop(next(iter(self.refs)))
         return key
 
     async def tool_find(self, target: str = "") -> dict:
         f = await self.resolver.find(target, wait_s=0.6)
         if f is None:
             return {"ok": True, "found": False, "target": target}
+        ref = self._ref(f)
+        if ref is None:
+            return {"ok": False, "error": "screen changed while locating target; find it again"}
         await self.s.emit(
             "ink.draw",
             shape="circle",
@@ -627,7 +735,7 @@ class LiveAgent:
             color="#4285ff",
             ttl_ms=900,
         )
-        return {"ok": True, "found": True, "ref": self._ref(f), "label": f.label, "via": f.via}
+        return {"ok": True, "found": True, "ref": ref, "label": f.label, "via": f.via}
 
     async def _resolve_line(self, line: str) -> tuple[str | None, str | None]:
         """Replace @"target" / @tN with coordinates. Returns (line, error)."""
@@ -647,11 +755,14 @@ class LiveAgent:
                     f = await self.resolver.find(desc)
                     if f is None:
                         return None, f"could not find {desc!r} on screen"
-                    self._ref(f)
+                    if self._ref(f) is None:
+                        return None, "screen changed while locating target; find it again"
                 else:
-                    f = self.refs.get(m.group(3))
+                    key = m.group(3)
+                    f = self._valid_ref(key)
                     if f is None:
-                        return None, f"unknown ref {m.group(3)}"
+                        kind = "stale" if key in self.refs else "unknown"
+                        return None, f"{kind} ref {key}; find the target again"
                 parts.append(f"{f.x} {f.y}")
                 pos = m.end()
             parts.append(resolved[pos:])
@@ -670,7 +781,10 @@ class LiveAgent:
             )
             for x, y in pts:
                 near = any(
-                    abs(f.x - x) <= RAW_TOLERANCE_PX and abs(f.y - y) <= RAW_TOLERANCE_PX for f in self.refs.values()
+                    abs(record.found.x - x) <= RAW_TOLERANCE_PX
+                    and abs(record.found.y - y) <= RAW_TOLERANCE_PX
+                    and self._valid_ref(key) is not None
+                    for key, record in self.refs.items()
                 )
                 if not near:
                     return None, f'{line!r}: use @"description" or a find ref, not raw coordinates'
@@ -729,11 +843,11 @@ class LiveAgent:
             line = line.strip()
             while m := REF.search(line):
                 desc = m.group(1) or m.group(2)
-                f = await self.resolver.find(desc) if desc else self.refs.get(m.group(3))
+                f = await self.resolver.find(desc) if desc else self._valid_ref(m.group(3))
                 if f is None:
                     return {"ok": False, "error": f"could not find {desc or m.group(3)!r} on screen"}
-                if desc:
-                    self._ref(f)
+                if desc and self._ref(f) is None:
+                    return {"ok": False, "error": "screen changed while locating target; find it again"}
                 line = line[: m.start()] + f"{f.x} {f.y}" + line[m.end() :]
             p = parse_line(line, width=frame.width if frame else None, height=frame.height if frame else None)
             if not isinstance(p, Command) or p.verb not in draw.ALL_DRAW_VERBS:
@@ -831,6 +945,8 @@ class LiveAgent:
             "frames_per_min": round(m.frames_sent / mins, 1),
             "crops_sent": m.crops_sent,
             "audio_s": round(m.audio_s, 1),
+            "audio_backlog_peak_ms": round(m.audio_backlog_peak_bytes / 48, 1),
+            "audio_overflows": m.audio_overflows,
             "tool_calls": len(m.tool_calls),
             "usage": json.loads(json.dumps(m.usage.__dict__)),
             "cost_usd": round(m.usage.cost(self.backend.model) + mins * PER_MINUTE.get(self.backend.model, 0.0), 5),

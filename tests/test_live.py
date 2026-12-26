@@ -567,6 +567,81 @@ def test_act_rejects_raw_coordinates_and_unknown_refs():
     assert by_ref["ok"] and near["ok"]
 
 
+def test_live_audio_backlog_stops_instead_of_silently_dropping_instruction():
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        a = s.live
+        try:
+            # Over 1.5 s queued audio, before the pump can drain it.
+            a.feed_audio(b"\\0" * (48_000 * 2))
+            assert a.faulted and a.metrics.audio_overflows == 1
+            await asyncio.wait_for(a.fault_task, timeout=2)
+            assert s.live is None
+            assert a.closed
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_live_worker_failure_ends_session_without_replay():
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        a = s.live
+        async def broken():
+            raise ConnectionError("test transport failure")
+        try:
+            await a._supervise("audio", broken)
+            assert a.faulted
+            await asyncio.wait_for(a.fault_task, timeout=2)
+            assert s.live is None
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_live_reference_rejects_changed_target_and_display():
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        a = s.live
+        try:
+            result = await a.tool_find("Search button")
+            key = result["ref"]
+            assert a._valid_ref(key) is not None
+            original = s.ring.newest()
+            s.ring.push(Frame(original.jpeg, original.width, original.height, s.clock.now(),
+                              meta={"display": "other"}))
+            assert a._valid_ref(key) is None
+            rejected = await a.tool_act([f"click @{key}"])
+            assert not rejected["ok"] and "stale ref" in rejected["error"]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_live_reference_cache_is_bounded_and_ids_never_reused():
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        a = s.live
+        try:
+            found = await a.resolver.find("Search button")
+            keys = [a._ref(found) for _ in range(40)]
+            assert None not in keys and len(set(keys)) == 40
+            assert len(a.refs) == 32
+            assert a._valid_ref(keys[0]) is None
+            assert a._valid_ref(keys[-1]) is not None
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
 def test_draw_tool_draws_at_found_targets_and_never_acts():
     async def run():
         s, _ = local_session()

@@ -25,8 +25,10 @@ Status: [x] completed/verified at the stated level, [ ] pending. Code implemente
 - [ ] Verify mic activation, continuous listening, speech overlap, mid-task correction, recovery and stop/takeover on Mac.
 - [x] Implement fresh-frame-only Live completion checks and add focused regression cases (execution pending).
 - [ ] Verify tasks continue until observed completion, with no false success or repeated commands.
-- [ ] Scope target refs to fresh frame/display/AX identity; cap the reference cache.
-- [ ] Bound audio backlog by duration, surface overload and supervise audio/frame worker failure.
+- [x] Implement capped, expiring target refs with display/context and local pixel validation. Reject stale or changed visual-grounder source frames.
+- [ ] Verify AX identity and target accuracy on a real desktop, including moving controls and look-alike targets.
+- [x] Bound queued mic audio to 1.5 seconds; surface overload, stop partial instructions and supervise transport workers. Four focused sandbox checks passed using the actual LiveAgent methods with local fixture inputs.
+- [ ] Verify graceful stop/restart and microphone behavior on a real provider under network load.
 - [ ] Instrument capture, planner, grounding, injection, verification and interruption latency; measure p50/p95.
 - [ ] Tune screen freshness/backpressure using real latency, cost and visual quality.
 - [ ] Validate target grounding and stale-frame safeguards.
