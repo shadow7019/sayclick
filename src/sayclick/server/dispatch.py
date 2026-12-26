@@ -194,11 +194,11 @@ class WireGate(SafetyGate):
         approved = await s.request(
             key,
             "confirm.request",
-            60,
+            None,  # the pill waits for an answer; Stop or Esc ends the task
             confirm_id=key,
             cmd_id=s.cmd_id,
             summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
-            countdown_s=60,
+            countdown_s=0,  # 0: no countdown ring, the pill never expires
         )
         await s.label("Working")
         return approved is True
@@ -797,12 +797,12 @@ class SessionBrain(Brain):
             approved = await s.request(
                 key,
                 "confirm.request",
-                60,
+                None,
                 confirm_id=key,
                 cmd_id=getattr(s, "cmd_id", ""),
                 summary=f"Daily usage at {meter.ratio() * 100:.0f}% "
                 f"({meter.minutes_left():.0f} min left today). Keep going?",
-                countdown_s=60,
+                countdown_s=0,
             )
             await s.label("Working")
             if approved is not True:

@@ -15,8 +15,8 @@
 #      pointer; Drive moves the pointer and needs Drive consent on.
 #   5. Permissions: Accessibility (acting) and Screen Recording (seeing).
 #   6. The brain process and its log (the last errors it printed).
-#   7. Closing a tab or window ALWAYS asks first: a pill with a countdown.
-#      No answer before it runs out = Sayclick answers No and nothing runs.
+#   7. Closing a tab or window ALWAYS asks first: a pill that waits for an
+#      answer. Cancel (or Esc) = nothing runs.
 
 APP_ID="ai.sayclick.app"
 LOG_DIR="$HOME/Library/Logs/Sayclick"
@@ -65,11 +65,12 @@ MODE=$(read_default "" mode)
 CONSENT=$(read_default "0" driveConsent)
 ONBOARDED=$(read_default "0" onboarded)
 DISCLOSED=$(read_default "0" disclosureAccepted)
-COUNTDOWN=$(read_default "3" countdown)
+HANDS_FREE=$(read_default "on" handsFree)  # stored 1/0; nothing stored = the app's default, on
 CAPTURE_MODE=$(read_default "default" captureMode)
 
-printf 'provider: %s\nmodel: %s\nmode: %s\ndrive consent: %s\ndisclosure accepted: %s\ncountdown: %ss\ncapture: %s\n' \
-  "${PROVIDER:-<not set>}" "${MODEL:-<not set>}" "${MODE:-<not set>}" "$CONSENT" "$DISCLOSED" "$COUNTDOWN" "$CAPTURE_MODE"
+printf 'provider: %s\nmodel: %s\nmode: %s\ndrive consent: %s\ndisclosure accepted: %s\nhands-free: %s\ncapture: %s\n' \
+  "${PROVIDER:-<not set>}" "${MODEL:-<not set>}" "${MODE:-<not set>}" "$CONSENT" "$DISCLOSED" \
+  "$([ "$HANDS_FREE" = "0" ] && echo off || echo on)" "$CAPTURE_MODE"
 
 case "$PROVIDER" in
   Demo|demo|DemoModel)
@@ -183,8 +184,8 @@ else
 fi
 
 banner "Closing tabs, windows and apps always asks"
-printf 'Sayclick ALWAYS confirms before quitting an app or closing a window or tab - even\nwith confirmations off. It shows a pill ("Sayclick wants to close ...") and speaks\nit; %ss later with no answer it says No for you and nothing runs.\n' "$COUNTDOWN"
-note "when you ask for something that closes things, watch for the pill and click Allow; hover pauses the countdown. Settings has the countdown length."
+printf 'Sayclick ALWAYS confirms before quitting an app or closing a window or tab - even\nwith confirmations off. It shows a pill ("Sayclick wants to close ...") and speaks\nit; the pill waits for your answer with no time limit. Cancel (or Esc) declines and\nnothing runs.\n'
+note "when you ask for something that closes things, watch for the pill and answer it: Now approves, Cancel declines. Esc always stops everything."
 note "a pill reading \"press ... (the focused element is unknown)\" means Sayclick cannot read focus at all - usually the Accessibility grant: System Settings > Privacy & Security > Accessibility > turn on Sayclick, then restart Sayclick. Without it, every approved press also lands nowhere."
 
 banner "Findings"

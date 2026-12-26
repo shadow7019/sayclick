@@ -359,9 +359,9 @@ class Session:
             else None
         )
         self.confirmations = getattr(cfg, "confirmations", True)
-        # Hands-free opt-in: persisted in config, owner may enable per
+        # Hands-free: default on (config default), owner may disable per
         # session, anyone may disable (kill switch).
-        self.hands_free = getattr(cfg, "hands_free", False)
+        self.hands_free = getattr(cfg, "hands_free", True)
         # True when this session presented the owner token of the app that
         # started the brain (Hub.is_owner, public #958). Only the owner may
         # loosen the brain's own settings; others can only tighten them.

@@ -1000,7 +1000,9 @@ async def _run_async(args, cfg: Config) -> int:
         confirm=terminal_confirm,
         live=live,
         confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
-        hands_free=cfg.hands_free or getattr(args, "hands_free", False),
+        # --hands-free / --no-hands-free override the config default; unset
+        # (None) keeps it.
+        hands_free=cfg.hands_free if getattr(args, "hands_free", None) is None else args.hands_free,
         fast_path=cfg.risk_fast_path,
     )
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
@@ -1521,9 +1523,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     r.add_argument(
         "--hands-free",
-        action="store_true",
-        help="opt in to hands-free: routine actions run automatically; "
-        "send/delete/submit/pay/credentials still ask every time",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="routine actions run automatically; send/delete/submit/pay/credentials "
+        "still ask every time (the default; --no-hands-free asks before every risky "
+        "routine action too)",
     )
     r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
     r.add_argument(

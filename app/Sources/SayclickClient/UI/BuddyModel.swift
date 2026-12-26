@@ -54,11 +54,16 @@ public final class BuddyModel: ObservableObject {
     public struct Confirm: Equatable {
         public var id: String
         public var summary: String
+        /// Seconds the pill waited before expiring, or 0: it waits for an
+        /// answer and never expires. Real confirmations always wait (0);
+        /// a positive total only exists in the demo.
         public var total: Double
         public var start: Double
         public var pausedFor: Double = 0
         public var hoverStart: Double?
+        public var waits: Bool { total <= 0 }
         public func remaining(at time: Double) -> Double {
+            guard total > 0 else { return .infinity }
             let paused = pausedFor + (hoverStart.map { time - $0 } ?? 0)
             return max(0, total - (time - start - paused))
         }
@@ -190,9 +195,11 @@ public final class BuddyModel: ObservableObject {
     }
 
     public func requestConfirm(id: String, summary: String, countdown: Double) {
-        confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: clock())
+        confirm = Confirm(id: id, summary: summary, total: max(0, countdown), start: clock())
         set(state: .waiting, text: "Waiting for you")
-        Announcer.shared.announce("Sayclick wants to \(summary.lowercased()) in \(Int(countdown)) seconds", high: true)
+        Announcer.shared.announce(countdown > 0
+            ? "Sayclick wants to \(summary.lowercased()) in \(Int(countdown)) seconds"
+            : "Sayclick wants to \(summary.lowercased()). Answer the confirmation on screen.", high: true)
     }
 
     /// A "no" always counts. A "yes" counts only from the user: never in the
@@ -386,7 +393,7 @@ public final class BuddyModel: ObservableObject {
         }
         if let r = stateReset, t > r { stateReset = nil; set(state: .idle, text: "") }
         if let b = bubble, b.expired(at: t) { bubble = nil }
-        if let c = confirm, c.remaining(at: t) <= 0 { answerConfirm(false) }  // time-out means no
+        if let c = confirm, !c.waits, c.remaining(at: t) <= 0 { answerConfirm(false) }  // time-out means no; a waiting pill never times out
         if ink.contains(where: { $0.until < t }) { ink.removeAll { $0.until < t } }
         if let h = holdUntil, t >= h { holdUntil = nil; velocity = .zero }
         if let r = ripple, t - r.time > 0.6 { ripple = nil }

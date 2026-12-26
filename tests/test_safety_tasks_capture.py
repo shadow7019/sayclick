@@ -220,7 +220,9 @@ def test_rule_confirm_beats_low_risk():
 
 
 def test_decider_risk_threshold_and_normalization():
-    gate = SafetyGate(FakeDecider({"risk": 4}), threshold=0.6, levels=5, platform="macos")
+    # hands_free=False: this test is about score normalization, not about
+    # what hands-free does with a score-only confirm (it runs it).
+    gate = SafetyGate(FakeDecider({"risk": 4}), threshold=0.6, levels=5, platform="macos", hands_free=False)
     v = run(gate.check(parse_line("click 10 10")))
     assert v.action == "confirm" and v.risk == 1.0
     v = run(SafetyGate(FakeDecider({"risk": 1}), levels=5, platform="macos").check(parse_line("click 10 10")))

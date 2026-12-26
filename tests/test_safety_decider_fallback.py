@@ -51,7 +51,13 @@ def risk(score, name="risk"):
 
 
 def check(answers, line="click 500 300", task="Task: open the weather app"):
-    return asyncio.run(SafetyGate(_StubDecider(answers), platform="macos").check(parse_line(line), None, task))
+    # hands_free=False: this file tests the decider-fallback machinery and
+    # its recorded verdicts; the hands-free default is owned elsewhere
+    # (tests/test_hands_free.py), and its score-only auto-allow would mask
+    # the confirms these tests assert.
+    return asyncio.run(
+        SafetyGate(_StubDecider(answers), platform="macos", hands_free=False).check(parse_line(line), None, task)
+    )
 
 
 # ------------------------------------------------ public #245, adapted to holes 5, 6 and 8
@@ -160,6 +166,8 @@ def test_text_only_decider_never_scores_below_the_offline_check():
 
 
 def test_text_only_decider_can_raise_risk_over_the_offline_check():
-    gate = SafetyGate(_TextOnlyDecider([risk(4)]), platform="macos")
+    # hands_free=False: the point is the merge (the decider's score wins over
+    # the offline floor); hands-free would auto-run a score-only confirm.
+    gate = SafetyGate(_TextOnlyDecider([risk(4)]), platform="macos", hands_free=False)
     v = asyncio.run(gate.check(parse_line("click 500 300"), None, "Task: open the weather app"))
     assert v.action == "confirm" and v.backend == "stub"

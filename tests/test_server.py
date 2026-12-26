@@ -247,8 +247,12 @@ def test_wire_gate_honors_risk_check_off_in_dry_run_only():
 @pytest.mark.parametrize("mode", ["background", "drive"])
 def test_wire_gate_still_asks_in_live_modes_with_risk_check_off(mode):
     # A config file must not turn off the send/delete/pay confirmation when input is real.
+    # hands_free=False pins the classic posture: under hands-free a routine
+    # click auto-runs (that is the point of hands-free), and this test is
+    # about the floor, not about hands-free.
     decider = FakeDecider({"risk": 4})
     s = Session(Config(decider="fake", risk_check="off"))
+    s.hands_free = False
     try:
         s.cmd_id = "c_test"
         s.mode = mode

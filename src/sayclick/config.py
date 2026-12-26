@@ -248,13 +248,13 @@ class Config:
     # that started this brain can turn it off per session (session.create
     # `confirmations: false`); other clients can only turn it on.
     confirmations: bool = True
-    # Hands-free opt-in (off by default): routine actions (click, type,
-    # scroll, navigate, open app) run automatically even when the risk
-    # score alone crosses the threshold; send/delete/submit/pay/credentials
-    # and quit/close still ask every time. Persisted here so the choice
+    # Hands-free (on by default): routine actions (click, type, scroll,
+    # navigate, open app) run automatically even when the risk score alone
+    # crosses the threshold; send/delete/submit/pay/credentials and
+    # quit/close still ask every time. Persisted here so the choice
     # survives restarts; the app's menu-bar toggle writes it. A cloned
     # repo's ./sayclick.toml may not turn it on (CWD_CONFIG_UNTRUSTED).
-    hands_free: bool = False
+    hands_free: bool = True
     # Providers and deciders an MCP caller (sayclick_run_task) or the client's
     # live.start may choose besides `provider`, `decider` and `live_provider`
     # (safety/egress.py). Local ones are always allowed. An entry without a

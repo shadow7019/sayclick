@@ -80,7 +80,10 @@ def build(hook=None, risk=0, confirm=None, app_client=False):
     ring.push(Frame(b"\xff\xd8jpeg", 1280, 831, clock.now(), display=DISPLAY))
     ks = KillSwitch()
     decider = FakeDecider({"risk": risk, "step_done": 0.9})
-    gate = Gate(decider, platform="macos", hook=hook, confirm=confirm, live=confirm is not None)
+    # hands_free=False: these tests record verdicts under the classic
+    # posture (every risky routine action asks). The hands-free default and
+    # its behavior are owned by tests/test_hands_free.py.
+    gate = Gate(decider, platform="macos", hook=hook, confirm=confirm, live=confirm is not None, hands_free=False)
     sink = Sink(DryRunBackend(), clock, ks)
     brain = Brain(
         provider=FakeProvider(script='done "x"\n'),

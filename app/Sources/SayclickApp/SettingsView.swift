@@ -135,11 +135,8 @@ struct SettingsView: View {
                     Text("Clicks, typing, scrolling and navigation run without asking. Sending, deleting, submitting, paying or entering a password still ask every time. Turn off here or in the menu bar to stop hands-free at once.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
-            Stepper(value: $state.countdown, in: 1...10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack { Text("Countdown"); Spacer(); Text("\(state.countdown) s").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2) }
-                    Text("How long a confirmation waits. If you don't choose Now, Sayclick does not do it.").font(T.callout).foregroundStyle(P.ink2)
-                }
+            LabeledContent("Confirmations") {
+                Text("Wait for your answer, with no time limit. Cancel (or Esc) declines; Now approves.").foregroundStyle(P.ink2)
             }
             Toggle(isOn: $state.driveConsent) {
                 VStack(alignment: .leading, spacing: 2) {

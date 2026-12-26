@@ -37,6 +37,8 @@ The whole product, and where you can read about each part:
 
 ## What's new
 
+- **Hands-free is the default.** Sayclick executes your task; it does not ask permission for every step. Routine actions run automatically; sending, deleting, submitting, paying, credentials and quitting/closing still ask every time. The menu-bar toggle stays as the kill switch.
+- **Confirmations wait for you.** A confirmation pill has no countdown: it stays until you answer. Cancel (or Esc) declines; Now approves.
 - **Steer it mid-task.** Words you speak or type while a task runs reach the running planner at its next step — catch a wrong click with a sentence instead of stopping first. A stop word stops; words that arrive after the last step start as your next task.
 - **Action speed dial.** Deliberate / Balanced / Fast: the brain can pause before each pointer or typing command so you can watch a step land.
 - **A daily allowance, in your hands.** Cap agent working time per day in your config: notices as the cap fills, a pause to ask at 50%, nothing new past 100%.
@@ -358,7 +360,7 @@ If screen capture cannot start, the overlay says why. Check Screen Recording for
 
 In Drive and Dry-run, moving the mouse or typing can interrupt a request while the model is still planning. Use the confirmation prompt normally when Sayclick asks for approval.
 
-In every mode, **Esc twice** within one second stops everything. Actions that need your confirmation show a countdown pill with Cancel and Now:
+In every mode, **Esc twice** within one second stops everything. Actions that need your confirmation show a pill with Cancel and Now; it waits for your answer, with no time limit — Cancel (or Esc) declines, Now approves:
 
 <p align="center">
   <img src="assets/sayclick-app-confirm-light.png" alt="A confirmation pill over a Directory window: Press Search in 30 seconds, with Cancel and Now buttons, while the paused Sayclick companion waits on the Search button." width="600">
@@ -566,7 +568,7 @@ Sayclick acts for you and stays out of your way, and you can always stop it:
 
 - **Background by default in the app.** It acts in your apps while your pointer stays put. Dry-run (plans, posts nothing) and Drive (real mouse and keyboard, its own opt-in in Settings) are one click away. The command line stays dry-run unless you pass `--live` and confirm.
 - **Asks only before what you cannot undo.** Sending a message or email, deleting, purchases and payments, and entering credentials ask first, and so do quitting an app and closing a window or tab. Settings > Safety turns these confirmations off; quitting an app and closing a window or tab still ask.
-- **Hands-free is opt-in.** Off by default. Turn it on in the menu bar, Settings > Safety, `hands_free = true` in your user config, `SAYCLICK_HANDS_FREE=1`, or `--hands-free`: routine actions (click, type, scroll, navigate, open app) then run automatically, while sending, deleting, submitting, paying, entering credentials and quitting/closing still ask every time. The menu bar shows the mode while it is on; toggling it off there is the kill switch and restores confirmations at once. A cloned repo's `./sayclick.toml` cannot turn it on.
+- **Hands-free is the default: Sayclick executes, it does not ask permission for every step.** Routine actions (click, type, scroll, navigate, open app) run automatically even when the risk score alone would ask; sending, deleting, submitting, paying, entering credentials and quitting/closing still ask every time. Turn it off in the menu bar (the kill switch — confirmations return at once), Settings > Safety, `hands_free = false` in your user config, or `--no-hands-free`. The menu bar shows the mode while it is on. A cloned repo's `./sayclick.toml` cannot change it: the key is dropped there, so only your trusted user config, the environment or the flag govern.
 - **Esc twice stops everything.** Press it twice within one second; held keys are released. `--live` refuses to start if it cannot listen for this.
 - **Your input wins.** In the CLI and in the app's Drive and Dry-run modes, moving the mouse or typing stops the agent. In Background mode you keep working in other apps while it acts, and Esc twice still stops it. With a gamepad, head pointer or other assistive pointer, set Settings > Safety > Pointer tolerance to Assistive: pointer drift no longer counts as taking over, while a deliberate move, a click or a key still does.
 - **Steering never bypasses the gate.** Words spoken or typed mid-task are context for the planner, not commands: every line it writes still passes the safety gate, and sends, deletes, payments and credentials still confirm.
@@ -583,7 +585,7 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 **I asked for something (say, "close tabs") and nothing happened.** Work through the list — each one looks exactly like "nothing happened":
 
-1. **A confirmation pill was waiting.** Closing a tab or window, or quitting an app, ALWAYS asks first, even with confirmations off. Sayclick shows a pill ("Sayclick wants to close ...") and announces it; if nobody answers before the countdown runs out (10 s, Settings), it answers No for you and nothing runs. Watch for the pill and click Allow; hovering it pauses the countdown.
+1. **A confirmation pill is waiting.** Closing a tab or window, or quitting an app, ALWAYS asks first, even with confirmations off. Sayclick shows a pill ("Sayclick wants to close ...") and announces it; it stays until you answer — Cancel (or Esc) declines and nothing runs, Now approves. Watch for the pill and answer it.
 2. **No key for the selected model.** The app refuses the turn and asks for the key in a pill. Check Settings > Models.
 3. **Dry-run mode.** If the mode row (popover or Settings) shows Dry run, every request only shows what it would do and never clicks or types. Switch to Background or Drive.
 4. **Background mode.** It acts through the Accessibility API (presses buttons, inserts text) and never moves the pointer — "close tabs" presses Cmd+W with no visible cursor. Switch to Drive if you want the pointer (Drive needs its own consent, which is off until you allow it).

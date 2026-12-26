@@ -19,13 +19,9 @@ public struct SessionConfig {
     /// Ask before sending, deleting, paying or entering credentials. Off: ask
     /// only before quitting an app or closing a window or tab.
     public var confirmations = true
-    /// Hands-free opt-in (off by default, menu-bar toggle): routine actions
+    /// Hands-free (on by default, menu-bar toggle): routine actions
     /// auto-run; risky actions still ask. Sent in session.create.
-    public var handsFree = false
-    /// How long the confirmation pill waits before answering no. The brain's
-    /// countdown is a backstop (it keeps the request open longer); Settings
-    /// picks this shorter one. 10 matches the old hard cap.
-    public var confirmCountdown: Double = 10
+    public var handsFree = true
     public var capture = CaptureOptions()
     /// Private mode with a target app: frames, element tables, AX answers and
     /// the reported frontmost app stay limited to that app.
@@ -120,9 +116,6 @@ public struct SessionEvents {
 /// acknowledges every line, NACKs on user input, releases held input on stop.
 public final class ClientSession {
     public let config: SessionConfig
-    /// Pill timeout, copied from `config` so Settings can change it on the
-    /// session that is already open.
-    public var confirmCountdown: Double
     /// Live voice playback, copied from `config` so turning spoken replies off
     /// in Settings silences the session that is already open.
     public var speakLive: Bool { didSet { if oldValue, !speakLive { voice.flush() } } }
@@ -211,7 +204,6 @@ public final class ClientSession {
 
     public init(config: SessionConfig, overlay: OverlayController? = nil) {
         self.config = config
-        confirmCountdown = config.confirmCountdown
         speakLive = config.speakLive
         self.overlay = overlay
         executor = Executor(mode: config.mode, targetApp: config.targetApp, clock: clock)
@@ -1011,18 +1003,12 @@ public final class ClientSession {
         return CGPoint(x: g.x, y: g.y)
     }
 
-    /// The pill waits the shorter of the brain's countdown and Settings.
-    /// A missing or nonsense value falls back to the 10 s cap.
-    static func confirmWait(requested: Double, limit: Double) -> Double {
-        let cap = limit.isFinite && limit > 0 ? limit : 10
-        let asked = requested.isFinite && requested > 0 ? requested : cap
-        return min(asked, cap)
-    }
-
     func confirm(_ r: ConfirmRequest) {
         if let o = overlay {
+            // countdown_s 0: the pill waits for an answer and never expires.
+            // A positive value (the demo) shows the ring and expires.
             o.model.requestConfirm(id: r.confirm_id, summary: r.summary,
-                                   countdown: Self.confirmWait(requested: r.countdown_s, limit: confirmCountdown))
+                                   countdown: r.countdown_s.isFinite && r.countdown_s > 0 ? r.countdown_s : 0)
         } else {
             let ok = config.autoConfirm ?? false
             events.log("confirmation \(ok ? "approved" : "denied") by --confirm policy")

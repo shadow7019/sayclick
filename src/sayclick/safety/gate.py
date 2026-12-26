@@ -38,12 +38,15 @@ word, a credential, payment, identity or recovery stem in any language of
 the lists, digits, or a script it does not cover). The name floor must be
 empty too. Everything else takes the normal path.
 
-`hands_free=True` (explicit user opt-in, off by default) is the middle
-mode: routine actions run automatically even when the decider's risk score
-alone crosses the threshold, but anything the rules or the name floor
-identify as risky — send, delete, submit, pay, credentials, quit/close,
-Return where it may send, an unknown focused element — still asks, every
-time. Deny rules and `force` verdicts are unchanged. Turning hands-free
+`hands_free=True` (the default: hands-free is what the app is for; a
+client or config may turn it off) is the middle mode: routine actions run
+automatically even when the decider's risk score alone crosses the
+threshold, but anything the rules or the name floor identify as risky —
+send, delete, submit, pay, credentials, quit/close, Return where it may
+send, an unknown focused element — still asks, every time. When the
+decider itself fails or times out, the offline check's verdicts stand
+(never auto-allowed): hands-free must not answer for a model that is not
+there. Deny rules and `force` verdicts are unchanged. Turning hands-free
 off (kill switch) restores confirm-everything-risky immediately.
 
 `confirmations=False` (the user turned confirmations off) turns every
@@ -2270,6 +2273,13 @@ class Verdict:
     # The user said yes to this line (finalize). Sent to the client as
     # `confirmed`: a client types into a password field only with it.
     confirmed: bool = False
+    # The risk score behind this verdict came from the offline check, not
+    # from the decider (the decider failed or timed out, answered nothing
+    # usable, is text-only and was overruled by the task-aware floor, or
+    # scored lower than it). Hands-free never auto-allows an offline-check
+    # confirm: it is the fail-safe posture answering for a decider that is
+    # not fully there.
+    offline_check: bool = False
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -2313,7 +2323,7 @@ class SafetyGate:
         confirm: Callable[[Command, Verdict], Awaitable[bool]] | None = None,
         live: bool = False,
         confirmations: bool = True,
-        hands_free: bool = False,
+        hands_free: bool = True,
         platform: str | None = None,
         fast_path: bool = True,
     ):
@@ -2629,7 +2639,7 @@ class SafetyGate:
                 backend = f"{backend} (decider returned {problem})"
             if score is None or not getattr(self.decider, "text_only", False):
                 ms = (time.perf_counter() - t0) * 1000
-                return score, ms, backend
+                return score, ms, backend, False  # the decider's own score: the offline check never ran
         # The keyword heuristic cannot see the screen. With an element it
         # knows what is pressed or typed into (button "Send"), so the
         # action alone decides and "send Bob the report" does not make
@@ -2648,9 +2658,15 @@ class SafetyGate:
         score = normalized_score(a, self.levels) if a is not None else None
         if score is None:
             backend = f"{backend} (offline check returned no usable risk score)"
-        elif decided is not None:
-            score = max(score, decided)
-        return score, ms, backend
+            offline = True
+        else:
+            if decided is not None:
+                score = max(score, decided)
+            # The offline check drove the final score when the decider
+            # failed or answered nothing usable, is text-only and was
+            # overruled by the task-aware floor, or scored lower than it.
+            offline = decided is None or score > decided
+        return score, ms, backend, offline
 
     async def assess(
         self,
@@ -2740,7 +2756,7 @@ class SafetyGate:
             why = self.fast_allow(cmd, held) if allow_fast else None
             if why is not None:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
-            score, ms, backend = await self.risk(cmd, frame, context, under, targets)
+            score, ms, backend, offline = await self.risk(cmd, frame, context, under, targets)
             floor = self.floor(cmd, under, targets)
             if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
                 floor = "the focused element is unknown"
@@ -2776,7 +2792,7 @@ class SafetyGate:
                 # credentials always asks, whatever the score.
                 v = Verdict("confirm", floor, score, ms, backend)
             elif score >= self.threshold:
-                v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend)
+                v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend, offline_check=offline)
             else:
                 v = Verdict("allow", "", score, ms, backend)
         return v or Verdict("allow")
@@ -2816,7 +2832,17 @@ class SafetyGate:
             # no risky target name, no unknown focus) is a routine action —
             # click/type/scroll/navigate/open — and runs automatically.
             # Every other confirm reason names a risky action and still asks.
-            if v.reason.startswith("risk ") and v.risk is not None:
+            # A confirm whose score no screen-seeing model decider owns —
+            # the offline keyword check (no decider, a failed or text-only
+            # decider, v.offline_check) — never auto-allows: it is the
+            # fail-safe posture, and hands-free must not second-guess it.
+            screen_blind = (
+                self.decider is None
+                or getattr(self.decider, "text_only", False)
+                or v.offline_check
+                or v.backend.startswith("local")
+            )
+            if v.reason.startswith("risk ") and v.risk is not None and not screen_blind:
                 return Verdict("allow", v.reason + " (hands-free: routine action)", v.risk, v.decision_ms, v.backend)
             return v
         if v.action == "confirm" and not self.confirmations and not v.force:

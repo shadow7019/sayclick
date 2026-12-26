@@ -1014,15 +1014,20 @@ import Testing
         #expect(m.confirm == nil)
     }
 
-    @Test func confirmWaitUsesTheShorterOfBrainAndSettings() {
-        #expect(ClientSession.confirmWait(requested: 60, limit: 3) == 3)
-        #expect(ClientSession.confirmWait(requested: 60, limit: 10) == 10)
-        #expect(ClientSession.confirmWait(requested: 5, limit: 10) == 5)
-        #expect(ClientSession.confirmWait(requested: .nan, limit: 3) == 3)
-        #expect(ClientSession.confirmWait(requested: 60, limit: 0) == 10)
-        var cfg = SessionConfig()
-        cfg.confirmCountdown = 3
-        #expect(ClientSession(config: cfg).confirmCountdown == 3)
+    @Test func aWaitingPillNeverTimesOut() {
+        let m = BuddyModel()
+        var t = 100.0
+        m.clock = { t }
+        m.injectedReason = { nil }  // no input from Sayclick in this test
+        var answers: [(String, Bool)] = []
+        m.onConfirm = { id, ok in answers.append((id, ok)) }
+        m.requestConfirm(id: "w1", summary: "Press Send", countdown: 0)
+        #expect(m.confirm!.waits)  // countdown 0: the pill waits for an answer
+        t += 3600
+        m.advance(pointer: .zero, now: t)  // an hour later it is still waiting
+        #expect(answers.isEmpty && m.confirm != nil)
+        m.answerConfirm(true, source: .click)
+        #expect(answers == [("w1", true)])
     }
 
     @Test func leavingTheWaitingStateAnswersNoOnce() {

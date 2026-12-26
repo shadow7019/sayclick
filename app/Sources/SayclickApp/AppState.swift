@@ -177,21 +177,10 @@ final class AppState: ObservableObject {
     /// on). Off: Sayclick asks only before quitting an app or closing a window
     /// or tab. Sent to the brain in session.create.
     @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
-    /// Hands-free opt-in (default off): routine actions run automatically;
-    /// sending, deleting, submitting, paying or entering a password still
-    /// ask every time. Persisted; shown in the menu bar while on.
+    /// Hands-free (default on): routine actions run automatically; sending,
+    /// deleting, submitting, paying or entering a password still ask every
+    /// time. Persisted; shown in the menu bar while on.
     @Published var handsFree: Bool { didSet { defaults.set(handsFree, forKey: "handsFree"); captureChanged(oldValue != handsFree) } }
-    @Published var countdown: Int {
-        didSet {
-            let clamped = min(10, max(1, countdown))
-            if clamped != countdown {
-                countdown = clamped
-                return
-            }
-            defaults.set(countdown, forKey: "countdown")
-            session?.confirmCountdown = Double(countdown)
-        }
-    }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
@@ -504,13 +493,7 @@ final class AppState: ObservableObject {
         }
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
-        handsFree = d.object(forKey: "handsFree") as? Bool ?? false
-        // The brain's own default (ClientSession.confirmCountdown) is 10 s:
-        // a shorter pill is easy to miss, and an always-ask confirm ("close
-        // this tab") that expires answers No and the turn looks like nothing
-        // happened. A saved choice keeps winning.
-        let storedCountdown = d.object(forKey: "countdown") as? Int ?? 10
-        countdown = min(10, max(1, storedCountdown))
+        handsFree = d.object(forKey: "handsFree") as? Bool ?? true
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5
@@ -934,7 +917,6 @@ final class AppState: ObservableObject {
         cfg.targetApp = captureMode == .app ? sharedApp : nil  // Private mode: input and capture stay in that app
         cfg.confirmations = confirmRisky
         cfg.handsFree = handsFree
-        cfg.confirmCountdown = Double(countdown)
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance
         cfg.capture.includeOwnWindows = letModelSeeSayclick
