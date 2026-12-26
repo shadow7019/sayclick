@@ -585,9 +585,10 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 1. **A confirmation pill was waiting.** Closing a tab or window, or quitting an app, ALWAYS asks first, even with confirmations off. Sayclick shows a pill ("Sayclick wants to close ...") and announces it; if nobody answers before the countdown runs out (10 s, Settings), it answers No for you and nothing runs. Watch for the pill and click Allow; hovering it pauses the countdown.
 2. **No key for the selected model.** The app refuses the turn and asks for the key in a pill. Check Settings > Models.
-3. **Background mode.** It acts through the Accessibility API (presses buttons, inserts text) and never moves the pointer — "close tabs" presses Cmd+W with no visible cursor. Switch to Drive if you want the pointer (Drive needs its own consent, which is off until you allow it).
-4. **Permissions.** Without Screen Recording it cannot see; without Accessibility the presses it sends do nothing. System Settings > Privacy & Security > both, then restart Sayclick.
-5. **The Demo model.** It plans and draws but never clicks or types.
+3. **Dry-run mode.** If the mode row (popover or Settings) shows Dry run, every request only shows what it would do and never clicks or types. Switch to Background or Drive.
+4. **Background mode.** It acts through the Accessibility API (presses buttons, inserts text) and never moves the pointer — "close tabs" presses Cmd+W with no visible cursor. Switch to Drive if you want the pointer (Drive needs its own consent, which is off until you allow it).
+5. **Permissions.** Without Screen Recording it cannot see; without Accessibility the presses it sends do nothing. System Settings > Privacy & Security > both, then restart Sayclick.
+6. **The Demo model.** It plans and draws but never clicks or types.
 
 `scripts/whats_wrong.sh` in the repo checks all of these on your Mac in one run (settings, key presence, permissions, the brain's log) and names the cause; it never prints a key.
 

@@ -117,7 +117,25 @@ case "$MODE" in
   background)
     note "Background mode acts through the Accessibility API (presses buttons, inserts text) and never moves the pointer. For \"close tabs\" it presses the shortcut without visible cursor movement; switch the mode to Drive if you want the pointer."
     ;;
+  dry-run)
+    add "Dry-run mode is selected: every request only SHOWS what it would do (the pill you keep seeing) and never clicks or types. FIX: switch the mode to Background or Drive (mode row in the popover or Settings)."
+    ;;
+  guide)
+    add "Guide mode is selected: Sayclick only points and draws, never acts. FIX: switch the mode to Background or Drive."
+    ;;
 esac
+
+if [ "$PROVIDER" = "Demo" ] || [ "$PROVIDER" = "demo" ]; then
+  if have security; then
+    SAVED=""
+    for k in OPENROUTER_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY DEEPSEEK_API_KEY NVIDIA_API_KEY; do
+      if security find-generic-password -s "$APP_ID" -a "$k" >/dev/null 2>&1; then SAVED="$SAVED $k"; fi
+    done
+    if [ -n "$SAVED" ]; then
+      add "The Demo model is selected although a key IS saved (${SAVED# }): every request shows a plan pill and nothing runs. FIX: menu bar > Settings > Models > pick the provider whose key is saved."
+    fi
+  fi
+fi
 
 if [ "$ONBOARDED" != "1" ]; then
   add "Onboarding has not finished, so the app may still be in its first-look demo. FIX: finish onboarding (menu bar > Sayclick)."
