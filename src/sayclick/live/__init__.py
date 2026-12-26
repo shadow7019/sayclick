@@ -48,6 +48,10 @@ def make_backend(spec: str | None, config, **kw) -> LiveBackend:
     mod = LIVE_VENDORS.get(vendor)
     if mod is None:
         raise ValueError(f"unknown live provider {vendor!r}; known: {', '.join(sorted(LIVE_VENDORS))}")
+    # OpenAI chooses the output modality at setup; other backends already
+    # supply voice or the agent filters it. Do not pass unsupported kwargs.
+    if mod != "openai":
+        kw.pop("speak", None)
     module = importlib.import_module(f"{__name__}.{mod}")
     return module.create(model, config, **kw)
 

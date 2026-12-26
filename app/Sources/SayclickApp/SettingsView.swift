@@ -187,6 +187,18 @@ struct SettingsView: View {
                         .onSubmit { state.brainSettingsChanged() }
                 }
             }
+            if !BrainLaunch.plannerPresets(provider: state.provider).isEmpty {
+                Menu("Vision model presets") {
+                    ForEach(BrainLaunch.plannerPresets(provider: state.provider), id: \.self) { model in
+                        Button(model) {
+                            state.model = model
+                            state.brainSettingsChanged()
+                        }
+                    }
+                }
+                Text("Catalog candidates; live desktop performance is not yet verified. Custom model IDs are still supported.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            }
             ModelPicksNote(provider: state.provider, model: state.model)
             ChatGPTPlanRow(state: state)
         }
@@ -235,9 +247,19 @@ struct SettingsView: View {
                     }
                 }
                 if keyDraft.saveFailed { Text("Could not save to Keychain. Try again.").foregroundStyle(.red) }
+                if state.provider == "NVIDIA NIM" || state.provider == "OpenRouter" {
+                    Text("The planner key does not enable native realtime speech. Live voice uses its separately selected provider.")
+                        .font(T.callout).foregroundStyle(P.ink2)
+                }
                 Text("Keys stay in your login Keychain. Sayclick hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
+        }
+        .onAppear {
+            if let account = BrainLaunch.provider(named: state.provider).keyAccount { keyAccount = account }
+        }
+        .onChange(of: state.provider) { _, provider in
+            if let account = BrainLaunch.provider(named: provider).keyAccount { keyAccount = account }
         }
     }
 

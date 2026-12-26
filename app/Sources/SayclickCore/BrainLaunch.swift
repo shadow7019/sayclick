@@ -61,6 +61,21 @@ public enum BrainLaunch {
                  defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
     ]
 
+    /// Explicit planner presets, not a claim of benchmark validation.
+    /// The custom model field remains available for other catalog IDs.
+    public static func plannerPresets(provider name: String) -> [String] {
+        switch name {
+        case "NVIDIA NIM":
+            return ["nvidia/nemotron-3.5-super-vl-120b-a12b"]
+        case "OpenRouter":
+            return ["qwen/qwen4-35b-a3b", "mistralai/mistral-small-2603"]
+        case "Local":
+            return ["qwen3-vl:4b-instruct"]
+        default:
+            return []
+        }
+    }
+
     /// Every Keychain account the app can store (Settings > Models > API keys).
     public static var keyAccounts: [String] { providers.compactMap(\.keyAccount) }
 

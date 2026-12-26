@@ -511,6 +511,13 @@ class LiveAgent:
                     await self._barge_in()
             await s.emit("live.activity", who="user", active=ev.active)
         elif ev.kind == "interrupted":
+            # A provider interruption must stop local work as well as speech.
+            # Some providers cancel the response but do not send tool_cancel.
+            # Do not send another tool result for a server-cancelled call.
+            for cid, task in list(self._tool_tasks.items()):
+                if not task.done() and cid not in self._barged:
+                    self._cancelled_calls.add(cid)
+                    task.cancel()
             # Discard the partial reply before either turn_complete or the next reply arrives.
             self.agent_text = ""
             self.playing_until = NOT_PLAYING

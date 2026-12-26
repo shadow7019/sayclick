@@ -24,6 +24,14 @@ from sayclick.live.qwen import QwenOmniBackend
 from sayclick.server.session import Session
 from sayclick.types import Frame
 
+def test_make_backend_preserves_openai_live_speech_preference(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    backend = make_backend("openai-realtime:gpt-realtime-2.1", Config(), speak=True)
+    assert backend.session_update("", [])["session"]["output_modalities"] == ["audio"]
+    quiet_backend = make_backend("openai-realtime:gpt-realtime-2.1", Config(), speak=False)
+    assert quiet_backend.session_update("", [])["session"]["output_modalities"] == ["text"]
+
+
 FIXTURE = [
     dict(role="AXStaticText", value="Fixture", x=907, y=526, w=54, h=20),
     dict(role="AXTextField", placeholder="Search", id="search-field", x=907, y=558, w=259, h=20),
@@ -651,6 +659,37 @@ def test_live_voice_reaches_the_client_only_when_it_asked_for_it(data, voiced):
     voice, sent = asyncio.run(run())
     assert any(isinstance(m, str) and json.loads(m)["type"] == "live.transcript" for m in sent)
     assert voice == ([3] if voiced else [])
+
+
+def test_provider_interruption_cancels_running_local_tool():
+    async def run():
+        s, _ = local_session()
+        backend = FakeLiveBackend()
+        agent = LiveAgent(s, backend, None, None)
+        started = asyncio.Event()
+        continued = asyncio.Event()
+
+        async def act(lines):
+            started.set()
+            await asyncio.sleep(60)
+            continued.set()
+            return {"ok": True}
+
+        agent.tool_act = act
+        try:
+            await agent._on_event(LiveEvent("tool_call", name="act", args={"lines": ["press tab"]}, call_id="c1"))
+            await asyncio.wait_for(started.wait(), timeout=1)
+            task = agent._tool_tasks["c1"]
+            await agent._on_event(LiveEvent("interrupted"))
+            result = await asyncio.gather(task, return_exceptions=True)
+            assert isinstance(result[0], asyncio.CancelledError)
+            assert not continued.is_set()
+            assert agent._answered["c1"]["ok"] is False
+        finally:
+            await agent.close()
+            await s.close()
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("complete_after_interrupt", [False, True])

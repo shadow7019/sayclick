@@ -162,18 +162,23 @@ struct PopoverView: View {
 
     var askField: some View {
         HStack(spacing: 8) {
-            Button { state.listening ? state.stopListening() : state.startListening() } label: {
+            Button {
+                if state.live { state.setLive(false) }
+                else if state.listening { state.stopListening() }
+                else if state.voiceKeptLocal || state.voiceStaysLocal { state.startListening() }
+                else { state.setLive(true) }
+            } label: {
                 ZStack {
-                    Circle().fill(state.listening ? P.canopy : Color.clear)
-                    Circle().stroke(state.listening ? Color.clear : P.canopy, lineWidth: 1.2)
+                    Circle().fill((state.listening || state.live) ? P.canopy : Color.clear)
+                    Circle().stroke((state.listening || state.live) ? Color.clear : P.canopy, lineWidth: 1.2)
                     Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(state.listening ? .white : P.canopy)
+                        .foregroundStyle((state.listening || state.live) ? .white : P.canopy)
                 }
                 .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(state.listening ? "Stop listening" : "Talk")
-            .help("Talk: hold \(state.companion.talk.display)")
+            .accessibilityLabel(state.listening || state.live ? "Stop listening" : "Start conversation")
+            .help(state.voiceKeptLocal || state.voiceStaysLocal ? "Local voice: click to talk" : "Start or stop Live conversation")
             TextField("Ask Sayclick to do something", text: $state.draft)
                 .textFieldStyle(.plain)
                 .font(T.body)
