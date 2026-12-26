@@ -661,6 +661,45 @@ def test_live_voice_reaches_the_client_only_when_it_asked_for_it(data, voiced):
     assert voice == ([3] if voiced else [])
 
 
+def test_live_check_never_verifies_stale_frame():
+    async def run():
+        s, _ = local_session()
+        decider = Mock()
+        decider.decide = AsyncMock(return_value=[Mock(probability=0.99)])
+        agent = LiveAgent(s, FakeLiveBackend(), None, decider)
+        agent.last_act_t = s.clock.now()
+        s.ring.wait_for = AsyncMock(return_value=None)
+        try:
+            out = await agent.tool_check("Did the action succeed?")
+            assert not out["ok"]
+            assert "fresh screen frame" in out["error"]
+            decider.decide.assert_not_awaited()
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_live_check_uses_the_fresh_post_action_frame():
+    async def run():
+        s, _ = local_session()
+        decider = Mock()
+        decider.decide = AsyncMock(return_value=[Mock(probability=0.9)])
+        agent = LiveAgent(s, FakeLiveBackend(), None, decider)
+        agent.last_act_t = s.clock.now() - 0.2
+        frame = s.ring.push(Frame(jpeg(), 1280, 831, s.clock.now()))
+        try:
+            out = await agent.tool_check("Did the action succeed?")
+            assert out == {"ok": True, "answer": "yes", "probability": 0.9}
+            assert decider.decide.await_args.kwargs["images"] == [frame]
+            decider.decide.return_value = [Mock(probability=float("nan"))]
+            assert not (await agent.tool_check())["ok"]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
 def test_provider_interruption_cancels_running_local_tool():
     async def run():
         s, _ = local_session()

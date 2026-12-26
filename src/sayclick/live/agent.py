@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 import sys
 import time
@@ -750,20 +751,35 @@ class LiveAgent:
         return {"ok": not failed, "done": out}
 
     async def tool_check(self, question: str = "") -> dict:
-        if self.last_act_t is not None:
-            # look at a frame taken after the last action
-            await self.s.ring.wait_for(lambda f: f.t > self.last_act_t + 0.15, timeout=1.2)
-        frame = self.s.ring.newest()
-        if frame is None:
-            return {"ok": False, "error": "no screen frame"}
-        q = Question(name="check", kind="predicate", instructions=question or "Is the task done?")
-        async with asyncio.timeout(8):
-            answers = await self.decider.decide([q], images=[frame])
-        self.metrics.decisions += 1
-        p = answers[0].probability if answers else None
-        if p is None:
-            return {"ok": False, "error": "no answer"}
-        return {"ok": True, "answer": "yes" if p >= 0.5 else "no", "probability": round(p, 2)}
+        # Check and act share a lock: never verify halfway through an action batch.
+        async with self.act_lock:
+            after = self.last_act_t
+
+            def usable(f: Frame) -> bool:
+                return (
+                    not self.frame_held(f)
+                    and (after is None or f.t > after + 0.15)
+                    and self.s.clock.now() - f.t <= 2.0
+                )
+
+            frame = self.s.ring.newest()
+            if frame is None or not usable(frame):
+                await self.s.ring.wait_for(usable, timeout=1.2)
+                frame = self.s.ring.newest()
+            if frame is None or not usable(frame):
+                # A timeout or capture hold is not evidence of the outcome.
+                return {"ok": False, "error": "no fresh screen frame; wait and check again"}
+            q = Question(name="check", kind="predicate", instructions=question or "Is the task done?")
+            async with asyncio.timeout(8):
+                answers = await self.decider.decide([q], images=[frame])
+            self.metrics.decisions += 1
+            # Capture may have become private/held while the verifier answered.
+            if self.frame_held(frame):
+                return {"ok": False, "error": "screen changed or is held; check again"}
+            p = answers[0].probability if answers else None
+            if isinstance(p, bool) or not isinstance(p, (float, int)) or not math.isfinite(p) or not 0 <= p <= 1:
+                return {"ok": False, "error": "no usable verification answer"}
+            return {"ok": True, "answer": "yes" if p >= 0.5 else "no", "probability": round(p, 2)}
 
     async def tool_say(self, text: str = "") -> dict:
         await self.s.emit("say", text=text[:300])

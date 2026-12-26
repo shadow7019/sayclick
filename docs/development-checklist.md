@@ -6,7 +6,8 @@ Goal: a fast, natural, single-click voice and desktop assistant with its own int
 Status: [x] completed/verified at the stated level, [ ] pending. Code implemented is not the same as native validation.
 
 ## 0. Comparison and development setup
-- [x] Audit SayClick source, published benchmarks and available Skydive documentation.
+- [x] Audit initial SayClick source, published benchmarks and available Skydive documentation.
+- [x] Inventory repository and review core architecture; document remaining gaps in [architecture audit](architecture-audit.md).
 - [x] Distinguish real planner fixture data, simulated data and published external benchmarks.
 - [x] Create development branch and verify GitHub write access.
 - [x] Push first development commit (cc7b1f1); main unchanged.
@@ -19,9 +20,13 @@ Status: [x] completed/verified at the stated level, [ ] pending. Code implemente
 - [x] Increase active OpenAI screen cadence from 0.5 to 1 fps; retain existing post-action burst behavior.
 - [x] Implement cancellation of local tool tasks on provider interruption.
 - [x] Add offline regression test cases for changes; Python syntax checks performed for the prepared source files.
+- [x] Configure existing CI to run on development-branch pushes; verify actual workflow availability/results.
 - [ ] Run regression suite on combined commit and build Swift application natively.
 - [ ] Verify mic activation, continuous listening, speech overlap, mid-task correction, recovery and stop/takeover on Mac.
+- [x] Implement fresh-frame-only Live completion checks and add focused regression cases (execution pending).
 - [ ] Verify tasks continue until observed completion, with no false success or repeated commands.
+- [ ] Scope target refs to fresh frame/display/AX identity; cap the reference cache.
+- [ ] Bound audio backlog by duration, surface overload and supervise audio/frame worker failure.
 - [ ] Instrument capture, planner, grounding, injection, verification and interruption latency; measure p50/p95.
 - [ ] Tune screen freshness/backpressure using real latency, cost and visual quality.
 - [ ] Validate target grounding and stale-frame safeguards.
