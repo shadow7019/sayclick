@@ -925,6 +925,7 @@ class Session:
                 # The same for the front app's bundle id: a report without
                 # it (another app in front in Private mode) is unknown.
                 self.state.pop("frontmost_bundle", None)
+                self.state.pop("frontmost_app", None)
                 self.state.update(d)
                 self.state_t = time.monotonic()
                 if "drive_consent" in d:
@@ -943,7 +944,10 @@ class Session:
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
                     self.resolve(d["confirm_id"], d["approved"] is True)
             case "computer.input.nack":
-                await self.stop()
+                reason = {"user-input": "User input interrupted automation.",
+                          "escape": "Emergency stop requested.",
+                          "permission": "Computer control permission changed."}.get(str(d.get("scope")))
+                await self.stop(reason=reason)
                 if d.get("scope") == "escape":
                     await self.live_stop()  # Esc twice ends the live session too
             case "routines.set":
@@ -1035,6 +1039,15 @@ class Session:
         not read the task as done. "completed", "stopped", and None while it
         is active or queued. state, notes and task_id are unchanged."""
         d = self.describe(t)
+        if t.id == self.current and self.planning is not None:
+            # Timing metadata only. Commands can contain private typed text.
+            timings = getattr(self.planning, "timings", ())
+            d["progress"] = {
+                "turn": getattr(self.planning, "current_turn", 0),
+                "coordinate_space": getattr(self.planning, "space", None),
+                "lines_processed": len(timings),
+                "screen_responses": sum(x.app_response_t is not None for x in timings),
+            }
         if d["state"] == "stopped":
             d["outcome"] = "stopped"
         elif d["state"] == "done":
@@ -1155,7 +1168,7 @@ class Session:
         # ax_focus (app text: a name and dialog text) is for the safety gate
         # only; the planner sees the app through the screenshot and the
         # element table. drive_consent is not the planner's business either.
-        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent")}
+        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent", "pointer")}
         if state_hint:
             b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
         if planning and self.memory:
@@ -1834,7 +1847,7 @@ class Session:
         self.job = asyncio.create_task(run())
         return self.job
 
-    async def stop(self, notify=True):
+    async def stop(self, notify=True, *, reason=None):
         self.stopping = True
         try:
             cancelled = []
@@ -1863,6 +1876,8 @@ class Session:
             await asyncio.gather(*waits)
             if self.current:
                 self.stopped.add(self.current)
+                if notify:
+                    self.tasks.note((reason or "Task interrupted.") + " Check the current screen before resuming.", self.current)
                 self.tasks.done(self.current)
                 self.current = None
         finally:
@@ -1920,6 +1935,13 @@ class Session:
                 return dict(
                     jpeg=f.b64(),
                     seq=f.seq,
+                    width=f.width,
+                    height=f.height,
+                    frame_age_ms=max(0, round(1000 * (self.clock.now() - max(f.t, f.meta.get("verified_t", f.t))))),
+                    changed=f.changed,
+                    # Last client report, never a trusted target for action authorization.
+                    frontmost_app=self.state.get("frontmost_app"),
+                    state_age_ms=round(1000 * (time.monotonic() - self.state_t)) if self.state_t else None,
                     label=self.status,
                     mode=self.mode,
                     tasks=await self.call("tasks"),
@@ -1940,7 +1962,7 @@ class Session:
                 self.mode = args["mode"]
                 return dict(mode=self.mode)
             case "stop":
-                await self.stop()
+                await self.stop(reason="MCP stop requested.")
                 return dict(stopped=True)
             case "run_task":
                 args.pop("user", None)

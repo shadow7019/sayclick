@@ -69,3 +69,44 @@ def test_a_failed_decide_still_goes_back_to_listening():
             await s.close()
 
     asyncio.run(run())
+
+
+def test_observe_reports_geometry_and_clears_stale_app():
+    import json
+
+    async def run():
+        s = session(Config(decider="local"))
+        try:
+            await s.receive(json.dumps({"type": "client.state", "data": {"frontmost_app": "Safari"}}))
+            s.state_t -= 5  # the client only reports changes, even on quiet screens
+            got = await s.call("observe")
+            assert got["state_age_ms"] >= 5000
+            assert (got["width"], got["height"]) == (64, 40)
+            assert got["frame_age_ms"] >= 0 and got["frontmost_app"] == "Safari"
+            await s.receive(json.dumps({"type": "client.state", "data": {}}))
+            assert (await s.call("observe"))["frontmost_app"] is None
+            answer, = await s.call("decide", questions=[QUESTION])
+            assert answer["status"] == "unsupported" and answer["probability"] is None
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_planner_cursor_tracks_cropped_window_instead_of_frozen_global_hint():
+    async def run():
+        s = session(Config(provider="fake:demo", decider="local"))
+        try:
+            s.state["pointer"] = {"x": -250, "y": 100}
+            b = s.brain(planning=True)
+            f = Frame(b"jpeg", 800, 400, 0, meta={"region": [-450, 50, 400, 200]})
+            assert b._cursor_px(f) == (400, 100)
+            assert not any("pointer" in h for h in b.hints)
+            s.state["pointer"] = {"x": -350, "y": 200}
+            assert b._cursor_px(f) == (200, 300)
+            s.state["pointer"] = {"x": 80, "y": 70}
+            assert b._cursor_px(f) is None
+        finally:
+            await s.close()
+
+    asyncio.run(run())

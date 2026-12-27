@@ -527,6 +527,17 @@ class SessionBrain(Brain):
             self.executor.stopping = self._stopping
             self.executor.releasing = lambda: self._releasing
 
+    def _cursor_px(self, frame):
+        # client.state carries global Quartz points. A frozen copy in the
+        # prompt mixed those with screenshot pixels and normalized positions.
+        from ..instant import pointer_in_frame
+
+        session = self.executor.s
+        point = session.state.get("pointer")
+        if not isinstance(point, dict):
+            return super()._cursor_px(frame)
+        return pointer_in_frame(point.get("x"), point.get("y"), frame, session.displays)
+
     def frontmost_app(self):
         """The client's last report (client.state); None in Private mode when
         another app is in front, or before the first report."""
