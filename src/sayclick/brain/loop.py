@@ -2862,7 +2862,10 @@ class Brain:
             return None
         answers = await self._decide(
             [dq.step_done()],
-            text=f"Task: {self.task}\nExpected effect: the entire requested workflow is complete, not merely the last step. Planner claim: {summary}" + await self._app_state(frame),
+            text=f"Task: {self.task}\nExpected effect: "
+            + ("the entire requested workflow is complete, not merely the last step. Planner claim: "
+               if continuation_requested(self.task) else "")
+            + summary + await self._app_state(frame),
             images=[frame],
         )
         if not answers or answers[0].probability is None:
@@ -3017,6 +3020,7 @@ class Brain:
             # _turn hands these to the model and clears them; a turn planned
             # again after a model blip gets them back.
             feedback_before, images_before = list(self.feedback), list(self.extra_images)
+            said_before = len(self.said)
             turn_task = asyncio.create_task(self._turn(turn))
             if early is not None:
                 try:
@@ -3104,8 +3108,14 @@ class Brain:
                 completion_reviewed = acknowledgment_retried = False
             if (
                 not self.cfg.guide and not self._refused_turn and self._done_summary is None
-                and self._asked() and acknowledgment_only(self.said[-1]) and not acknowledgment_retried
+                and self._asked() and self.said[said_before:]
+                and all(acknowledgment_only(reply) for reply in self.said[said_before:])
             ):
+                if acknowledgment_retried:
+                    result.status = "stuck"
+                    result.stuck_reason = "the model repeated an acknowledgment instead of performing the requested actions"
+                    result.error = result.stuck_reason
+                    break
                 acknowledgment_retried = True
                 self.feedback.append("An acknowledgment is not a question or a completed task. Continue the requested work now; use say only for a real blocker or question.")
                 await self._settle()
@@ -3116,32 +3126,6 @@ class Brain:
                 # answers with a new request.
                 result.status, result.summary = "asked", self.said[-1]
                 self._log("asked", turn=turn, said=self.said[-1])
-                break
-            if (
-                not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
-                and self._done_summary is not None and not completion_reviewed
-                and not self._refused_turn and (self.cfg.max_turns < 0 or turn < self.cfg.max_turns)
-            ):
-                # One fresh planner review after a completion claim. A new action
-                # resets the review, but repeated claims do not create an endless loop.
-                completion_reviewed = True
-                self._done_summary = None
-                self.feedback.append(
-                    "Review the entire original request on the fresh screen. Completing one item is not "
-                    "completion of a batch. If another requested item, question, or Next control remains, "
-                    "continue with it now. Only write done if the requested workflow has truly ended; "
-                    "if blocked, explain exactly why. Do not repeat an already completed action."
-                )
-                await self._settle()
-                if self._after_repeat(changes0, result):
-                    break
-                continue
-            if (
-                not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
-                and self._done_summary is not None and not completion_reviewed
-            ):
-                result.status, result.summary = "unverified", self._done_summary
-                result.error = "The run reached its turn limit before checking whether the remaining items were complete."
                 break
             if self._done_summary is not None and self._draw_only_done():
                 # The model only drew (box, circle) and said done: the task
@@ -3183,6 +3167,32 @@ class Brain:
                     continue
                 result.status, result.summary = "unverified", summary
                 result.error = "model said done after typing the same text again (no turns left)"
+                break
+            if (
+                not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
+                and self._done_summary is not None and not completion_reviewed
+                and not self._refused_turn and (self.cfg.max_turns < 0 or turn < self.cfg.max_turns)
+            ):
+                # One fresh planner review after a completion claim. A new action
+                # resets the review, but repeated claims do not create an endless loop.
+                completion_reviewed = True
+                self._done_summary = None
+                self.feedback.append(
+                    "Review the entire original request on the fresh screen. Completing one item is not "
+                    "completion of a batch. If another requested item, question, or Next control remains, "
+                    "continue with it now. Only write done if the requested workflow has truly ended; "
+                    "if blocked, explain exactly why. Do not repeat an already completed action."
+                )
+                await self._settle()
+                if self._after_repeat(changes0, result):
+                    break
+                continue
+            if (
+                not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
+                and self._done_summary is not None and not completion_reviewed
+            ):
+                result.status, result.summary = "unverified", self._done_summary
+                result.error = "The run reached its turn limit before checking whether the remaining items were complete."
                 break
             if self._done_summary is not None:
                 summary = self._done_summary

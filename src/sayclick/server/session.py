@@ -24,7 +24,7 @@ from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
-from ..brain.loop import REFUSED_STUCK
+from ..brain.loop import REFUSED_STUCK, continuation_requested
 from ..brain.prompt import BACKGROUND_HINT
 from ..commands import PIXELS
 from ..config import split_spec
@@ -1325,6 +1325,12 @@ class Session:
     async def plan(self, b, t, routine=None):
         candidate = None
         try:
+            # A batch can require more than the ordinary 20/30 turns. Only
+            # override the mode default; explicit user limits, wall-clock
+            # timeout, repeat guard and Stop are unchanged.
+            if (routine is None and self.mode in {"drive", "background"}
+                    and self.cfg.max_turns == 0 and continuation_requested(t.title)):
+                b.cfg.max_turns = -1
             await self.publish_tasks()
             await self.label("Thinking")
             async with asyncio.timeout(self.cfg.max_seconds if self.cfg.max_seconds >= 0 else None):
