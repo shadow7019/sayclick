@@ -247,3 +247,11 @@ def test_the_default_model_for_a_nim_key_is_a_vision_model():
 
 def test_split_spec_keeps_the_org_slash_model_id():
     assert split_spec(f"nim:{NEMOTRON_MODEL}") == ("nim", NEMOTRON_MODEL)
+
+
+def test_nim_text_planner_rejects_images_before_encoding():
+    planner = get_provider(f"nim:{NEMOTRON_MODEL}")
+    assert not planner.supports_images
+    assert get_provider(f"nim:{VISION_MODEL}").supports_images
+    with pytest.raises(ProviderError, match="Text-only"):
+        planner.payload([Message("user", "Read the screen")], [object()], 32)

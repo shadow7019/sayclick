@@ -156,6 +156,8 @@ def next_step(exc: BaseException) -> str | None:
             return "Re-enter the key in Settings > Models (or check the key variable for the command line)."
         if status == 429:
             return "Wait a minute or pick another model."
+        if status == 503:
+            return "Model service unavailable (HTTP 503). Check the current screen before resuming or choose another model."
         if status in BLIP_STATUS:
             return "Try again in a minute or pick another model."
         if _network(e):

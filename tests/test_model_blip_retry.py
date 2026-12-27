@@ -112,7 +112,7 @@ def test_never_again_once_a_line_of_the_turn_went_out():
     # as gone: no second plan of this turn.
     assert _clicks(backend) == 0
     assert waits == []
-    assert result.status == "error" and result.error.startswith("Try again in a minute")
+    assert result.status == "error" and result.error.startswith("Model service unavailable (HTTP 503)")
 
 
 def test_a_stop_during_the_wait_ends_the_task_without_planning_again():

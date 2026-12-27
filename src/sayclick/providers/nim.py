@@ -40,6 +40,12 @@ class NIMProvider(OpenAICompatibleProvider):
         # request. config.reasoning_effort (an OpenRouter/DeepSeek field) is
         # not read: NIM rejects it.
         self.thinking_off = nemotron_thinking(model) and not self.reasoning_effort
+        # These text planners share the transport with vision models. Reject
+        # images locally before encoding any screen content or making a call.
+        self.supports_images = model.lower() not in {
+            "nvidia/llama-3.3-nemotron-super-49b-v1.5",
+            "nvidia/llama-3.1-nemotron-70b-instruct",
+        }
 
     def headers(self) -> dict[str, str]:
         if not self._key:
@@ -47,6 +53,8 @@ class NIMProvider(OpenAICompatibleProvider):
         return super().headers()
 
     def payload(self, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
+        if images and not self.supports_images:
+            raise ProviderError("Text-only NVIDIA model. Select a vision model in Settings > Models and run the vision check.")
         p = super().payload(messages, images, max_tokens)
         if self.thinking_off:
             p["chat_template_kwargs"] = {"thinking": False}
