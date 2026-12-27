@@ -120,10 +120,27 @@ class Found:
     ms: float
     score: float = 1.0
     role: str = ""
-    frame: Frame | None = None  # exact image used by visual grounding, not serialized
+    frame: Frame | None = None  # image present when AX/visual grounding started, not serialized
+    context: tuple | None = None  # immutable app/display snapshot taken before lookup
 
     def as_dict(self) -> dict[str, Any]:
         return {"x": self.x, "y": self.y, "label": self.label, "via": self.via, "ms": round(self.ms, 1)}
+
+
+def live_frame_context(session, frame: Frame) -> tuple:
+    """Snapshot the app and coordinate space before an asynchronous lookup.
+    Frame metadata can be populated after the JPEG arrives, so copy values
+    rather than keeping a mutable metadata reference."""
+    state = getattr(session, "state", {})
+    display = frame.display
+    geometry = (
+        display.display_id, display.x, display.y, display.width_pt, display.height_pt, display.scale
+    ) if display is not None else None
+    return (
+        frame.width, frame.height, geometry, frame.meta.get("display"),
+        repr(frame.meta.get("region")), frame.meta.get("scale"), frame.meta.get("hold_generation"),
+        getattr(session, "target_app", None), state.get("frontmost_app"), state.get("frontmost_bundle"),
+    )
 
 
 def candidate_text(c: dict) -> str:
@@ -136,6 +153,8 @@ def describe(c: dict) -> str:
 
 
 def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) -> float:
+    if c.get("enabled") is False:
+        return 0.0
     cw = set(words(candidate_text(c)))
     if not target_words:
         s = 0.6 if roles else 0.0
@@ -287,6 +306,8 @@ class Resolver:
         *,
         elements: ElementStore | None = None,
         ring: FrameRing | None = None,
+        context: Callable[[Frame], tuple] | None = None,
+        usable: Callable[[Frame], bool] | None = None,
     ):
         self.ax_query = ax_query
         self.elements = elements
@@ -295,9 +316,29 @@ class Resolver:
         self.frame = frame
         self.chooser = chooser  # a Decider; None disables the choice tier
         self.max_choices = max_choices
+        self.context = context
+        self.usable = usable
         self.stats = {"ax": 0, "ax_choice": 0, "grounder": 0, "miss": 0}
 
-    def _found(self, c: dict, via: str, t0: float, score: float) -> Found:
+    def _snapshot(self, frame: Frame | None) -> tuple | None:
+        return self.context(frame) if self.context is not None and frame is not None else None
+
+    def _usable(self, frame: Frame | None) -> bool:
+        return self.usable is None or (frame is not None and self.usable(frame))
+
+    async def _ready_frame(self) -> Frame | None:
+        frame = self.frame()
+        if not self._usable(frame) and self.ring is not None:
+            await self.ring.wait_for(lambda f: self._usable(f), timeout=1.2)
+            frame = self.frame()
+        return frame if self._usable(frame) else None
+
+    def _still_current(self, context: tuple | None) -> bool:
+        latest = self.frame()
+        return self._usable(latest) and (self.context is None or self._snapshot(latest) == context)
+
+    def _found(self, c: dict, via: str, t0: float, score: float,
+               frame: Frame | None = None, context: tuple | None = None) -> Found:
         return Found(
             int(c["x"] + c["w"] / 2),
             int(c["y"] + c["h"] / 2),
@@ -306,12 +347,13 @@ class Resolver:
             (time.perf_counter() - t0) * 1000,
             score,
             c.get("role", ""),
+            frame=frame, context=context,
         )
 
     async def _choose(self, target: str, cands: list[dict]) -> dict | None:
         from ..decide.base import Question
 
-        usable = [c for c in cands if c.get("w", 0) > 0 and c.get("h", 0) > 0][: self.max_choices]
+        usable = [c for c in cands if c.get("enabled") is not False and c.get("w", 0) > 0 and c.get("h", 0) > 0][: self.max_choices]
         if not usable:
             return None
         # Reading order, numbered, so "second" and "below X" are answerable.
@@ -374,39 +416,48 @@ class Resolver:
         t0 = time.perf_counter()
         deadline = t0 + wait_s
         cands: list[dict] | None = None
+        ax_frame: Frame | None = None
+        ax_context: tuple | None = None
         while self.ax_query is not None:
             # A table can arrive while the client is answering ax.query.
             previous = self.elements.latest if self.elements is not None else None
             seq = self.ring.seq if self.ring is not None else 0  # a frame during the query wakes the retry
+            ax_frame = await self._ready_frame()
+            if self.usable is not None and ax_frame is None:
+                break
+            ax_context = self._snapshot(ax_frame)
             cands = await self.ax_query()
+            if not self._still_current(ax_context):
+                cands = []  # an app/display/hold transition invalidated this read
             if cands is None:  # client cannot answer AX queries
                 break
             m = match_ax(target, cands)
             if m:
                 c, s = m
                 self.stats["ax"] += 1
-                return self._found(c, "ax", t0, s)
+                return self._found(c, "ax", t0, s, ax_frame, ax_context)
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 break
             await self._wait_for_retry(target, previous, min(AX_POLL_S, remaining), seq)
         if cands and self.chooser is not None and "tab" not in words(target):
             c = await self._choose(target, cands)
-            if c is not None:
+            if c is not None and self._still_current(ax_context):
                 self.stats["ax_choice"] += 1
-                return self._found(c, "ax+choice", t0, 0.8)
-        frame = self.frame()
+                return self._found(c, "ax+choice", t0, 0.8, ax_frame, ax_context)
+        frame = await self._ready_frame()
+        visual_context = self._snapshot(frame)
         if self.grounder is not None and frame is not None:
             try:
                 async with asyncio.timeout(15):
                     pt = await self.grounder.locate(target, frame)
             except Exception:
                 pt = None
-            if pt:
+            if pt and self._still_current(visual_context):
                 self.stats["grounder"] += 1
                 return Found(
                     pt[0], pt[1], target, f"grounder:{self.grounder.name}", (time.perf_counter() - t0) * 1000, 0.7,
-                    frame=frame,
+                    frame=frame, context=visual_context,
                 )
         self.stats["miss"] += 1
         return None

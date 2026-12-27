@@ -654,9 +654,17 @@ public final class ClientSession {
             let wins = AXSearch.windowRects(of: app, mapping: mapping)
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.send(EventType.axResult, AXResult(queryID: q.query_id, app: name, elements: els, windows: wins,
-                                                          frame: mapping.map { [$0.shotW, $0.shotH] }))
-                self.events.axQuery(q, els.count, Date().timeIntervalSince(t0) * 1000)
+                let current = AXSearch.app(target: target, bound: bound)
+                // A walk may take hundreds of ms. If focus or the capture
+                // mapping moved meanwhile, do not publish old coordinates.
+                let valid = mapping != nil && self.latest == mapping
+                    && current?.processIdentifier == app?.processIdentifier && app != nil
+                let result = valid ? els : []
+                self.send(EventType.axResult, AXResult(queryID: q.query_id, app: valid ? name : nil,
+                                                          elements: result, windows: valid ? wins : nil,
+                                                          frame: valid ? mapping.map { [$0.shotW, $0.shotH] } : nil,
+                                                          display: valid ? mapping?.display.id : nil))
+                self.events.axQuery(q, result.count, Date().timeIntervalSince(t0) * 1000)
             }
         }
     }

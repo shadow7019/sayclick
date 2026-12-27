@@ -1615,6 +1615,8 @@ class Session:
                 elements = self.elements if self.target_app and not self.local else None
                 resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
+                resolver.context = agent._ref_context
+                resolver.usable = agent._target_frame_usable
                 await agent.start()
                 break
             except Exception as exc:
@@ -1668,6 +1670,15 @@ class Session:
         self.ax_frame = reply.get("frame")
         if self.frame_guard is not None:
             self.frame_guard.learn(self.ax_frame, self.ax_windows)
+        # AX coordinates are meaningful only in their original mapping. Older
+        # clients may omit display; dimensions are still checked when supplied.
+        latest = self.ring.newest()
+        if latest is not None:
+            display = reply.get("display")
+            if self.ax_frame is not None and self.ax_frame != [latest.width, latest.height]:
+                return []
+            if display is not None and latest.meta.get("display") not in (None, display):
+                return []
         return [e for e in reply.get("elements", []) if isinstance(e, dict)]
 
     async def refresh_guard(self):

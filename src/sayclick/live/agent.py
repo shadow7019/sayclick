@@ -32,7 +32,7 @@ from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
 from ..decide.base import Question
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
-from .resolve import Found, Resolver
+from .resolve import Found, Resolver, live_frame_context
 
 LIVE_PROMPT = f"""You are Sayclick, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
@@ -131,6 +131,7 @@ REF_VERBS = POINTER | {"point"}
 RAW_TOLERANCE_PX = 16
 MAX_LIVE_REFS = 32
 MAX_LIVE_TEXT_CHARS = 12_000
+MAX_TARGET_FRAME_AGE_S = 3.0
 LIVE_REF_TTL_S = 15.0
 REF_PATCH_RADIUS = 24
 # 1.5 seconds of mono 24 kHz PCM16: do not feed delayed/partial instructions.
@@ -684,11 +685,10 @@ class LiveAgent:
             self.metrics.errors.append(f"tool reply: {exc}"[:200])
 
     def _ref_context(self, f: Frame) -> tuple:
-        return (
-            f.width, f.height, f.meta.get("display"), f.meta.get("hold_generation"),
-            getattr(self.s, "target_app", None),
-            getattr(self.s, "state", {}).get("frontmost_app"),
-        )
+        return live_frame_context(self.s, f)
+
+    def _target_frame_usable(self, f: Frame) -> bool:
+        return not self.frame_held(f) and self.s.clock.now() - f.t <= MAX_TARGET_FRAME_AGE_S
 
     def _same_target_pixels(self, old: Frame, new: Frame, found: Found) -> bool:
         if old.jpeg == new.jpeg:
@@ -705,7 +705,7 @@ class LiveAgent:
     def _valid_ref(self, key: str) -> Found | None:
         record = self.refs.get(key)
         frame = self.s.ring.newest()
-        if record is None or frame is None or self.frame_held(frame):
+        if record is None or frame is None or not self._target_frame_usable(frame):
             return None
         if self.s.clock.now() - record.created > LIVE_REF_TTL_S:
             return None
@@ -717,16 +717,21 @@ class LiveAgent:
 
     def _ref(self, found: Found) -> str | None:
         latest = self.s.ring.newest()
-        if latest is None or self.frame_held(latest):
+        if latest is None or not self._target_frame_usable(latest):
+            return None
+        if not (0 <= found.x < latest.width and 0 <= found.y < latest.height):
             return None
         source = found.frame if found.frame is not None else latest
-        if self._ref_context(source) != self._ref_context(latest):
+        context = self._ref_context(latest)
+        if self.frame_held(source) or (found.context is not None and found.context != context):
+            return None
+        if self._ref_context(source) != context:
             return None
         if not self._same_target_pixels(source, latest, found):
             return None
         self.next_ref += 1
         key = f"t{self.next_ref}"
-        self.refs[key] = LiveRef(found, latest, self._ref_context(latest), self.s.clock.now())
+        self.refs[key] = LiveRef(found, latest, context, self.s.clock.now())
         while len(self.refs) > MAX_LIVE_REFS:
             self.refs.pop(next(iter(self.refs)))
         return key

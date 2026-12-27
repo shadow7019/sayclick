@@ -66,7 +66,11 @@ public enum AXSearch {
         // inherits (ElementContext), for the brain's safety gate, and the
         // open container it sits in (`layer`).
         // The last field is true only for an open container's own entry.
-        var stack: [(AXNode, String, String, String?, Bool)] = windows.map { ($0, "", "", nil, false) }
+        // Prefer the focused window before the element cap cuts the walk.
+        let focused = root.node(kAXFocusedWindowAttribute)
+        let ordered = windows.filter { w in focused.map { !CFEqual($0.element, w.element) } ?? true }
+        var stack: [(AXNode, String, String, String?, Bool)] = ordered.reversed().map { ($0, "", "", nil, false) }
+        if let focused { stack.append((focused, "", "", nil, false)) }
         // An open container starts with the dialog text of the dialog it sits
         // in (a popover in a "Delete account?" dialog window), as it would
         // have had walked from its window: the gate reads it.
@@ -100,7 +104,7 @@ public enum AXSearch {
                     let unnamed = title.isEmpty && label.isEmpty && placeholder.isEmpty && help.isEmpty && id.isEmpty
                     out.append((n, AXElementInfo(role: reportedRole(role: role, subrole: subrole), title: title.nilIfEmpty, label: label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
                                                  id: id.nilIfEmpty, value: value.nilIfEmpty,
-                                                 x: r.x, y: r.y, w: r.w, h: r.h,
+                                                 x: r.x, y: r.y, w: r.w, h: r.h, enabled: n.enabled ? nil : false,
                                                  help: help.nilIfEmpty, ancestor: unnamed ? ancestor.nilIfEmpty : nil,
                                                  dialog: dialog.nilIfEmpty, layer: layer)))
                 }
