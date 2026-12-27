@@ -397,8 +397,8 @@ struct OnboardingView: View {
     ]
 
     @ViewBuilder var permissionsStep: some View {
-        let focus = PermissionFocus.rows(grants)
         VStack(spacing: 10) {
+            let focus = PermissionFocus.rows(grants)
             ForEach(0..<3, id: \.self) { i in
                 if focus[i] == .done {
                     permissionDone(Self.permissionInfo[i])
@@ -406,11 +406,15 @@ struct OnboardingView: View {
                     permissionRow(i, current: focus[i] == .current)
                 }
             }
+            if grantedCount < 3 {
+                Text("Not now? Continue, and turn them on later in Settings > Privacy. If macOS asks to quit and reopen, setup comes back here.")
+                    .font(.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
+            }
         }
-        if grantedCount < 3 {
-            Text("Not now? Continue, and turn them on later in Settings > Privacy. If macOS asks to quit and reopen, setup comes back here.")
-                .font(.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
-        }
+        // Ask for what is missing the moment the step shows, so Sayclick
+        // lands in Privacy & Security even when no row is tapped; the rows
+        // below stay tappable for the System Settings deep link.
+        .onAppear { PermissionsModel.requestMissing() }
     }
 
     /// An allowed permission, folded to one line.

@@ -509,10 +509,19 @@ public final class ClientSession {
     }
 
     public func sendAudio(_ chunk: Data, seq: UInt32) {
-        guard mayTalk else { return }
+        // Half-duplex echo guard: while a spoken reply plays (planner mode;
+        // Live's own voice is gated in the brain), an open microphone hears
+        // Sayclick's own words and the brain transcribes them as a request —
+        // the duplicate acknowledgment and the feedback loop. Esc or the
+        // talk shortcut stops the speaker, which opens the mic again.
+        guard mayTalk, !replySpeaking else { return }
         talk.keep(chunk)
         connection.send(media: MediaFrame(kind: .pcm16, ts: clock.now(), seq: seq, payload: chunk))
     }
+
+    /// A spoken reply is playing now. Only in planner mode: in Live the
+    /// model's voice arrives as voice media, never through `speaker`.
+    var replySpeaking: Bool { live == nil && (speaker?.speaking ?? false) }
 
     /// This push to talk's audio, kept on this Mac only for the on-device
     /// fallback; replaced by the next push to talk. The microphone's thread

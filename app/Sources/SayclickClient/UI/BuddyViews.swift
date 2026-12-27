@@ -315,8 +315,8 @@ public struct SpeechBubble: View {
                     .opacity(time.truncatingRemainder(dividingBy: 1) < 0.5 ? 1 : 0)
             }
         }
-        .lineLimit(4)
-        .frame(maxWidth: 240 - 24, alignment: .leading)
+        .lineLimit(nil)  // a reply reads in full: never cut at four lines
+        .frame(maxWidth: 380, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 9)
         .padding(.leading, 12 + (tailOnLeft ? 8 : 0))

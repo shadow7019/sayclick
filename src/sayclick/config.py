@@ -226,6 +226,11 @@ class Config:
     # -1: no turn limit (the repeat detector, kill switch and max_seconds
     # still stop a run that goes nowhere).
     max_turns: int = 0
+    # A run that stops only because the turn budget ran out continues on a
+    # fresh brain (the same task, the screen as it is now) this many times,
+    # so a long task — an assessment with many questions — keeps going
+    # instead of stopping to wait for the user. 0: never continue.
+    max_continuations: int = 2
     # Wall-clock budget per run; negative: no time limit (0 times out at once).
     max_seconds: float = 600.0
     max_tokens: int = 2000

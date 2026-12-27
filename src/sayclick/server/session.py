@@ -1315,6 +1315,35 @@ class Session:
             await self.label("Listening")
             await self.publish_tasks()
 
+    async def _run_and_continue(self, b, request: str):
+        """Run one planning task on `b`. When it stops only because the turn
+        budget ran out (max_turns), continue on a fresh brain with the same
+        request, so a long task — an assessment with many questions — keeps
+        going instead of stopping to wait for the user. Bounded:
+        cfg.max_continuations extra runs, never while the user is stopping
+        this session or the frame guard tripped. Returns the last result and
+        the brain that produced it."""
+        runs = 0
+        while True:
+            result = await b.run(request)
+            runs += 1
+            if (
+                result.status != "max_turns"
+                or self.stopping
+                or self.guard_tripped()
+                or runs > max(0, self.cfg.max_continuations)
+            ):
+                return result, b
+            log("turn budget reached; continuing the task on a fresh run")
+            carried, b = b, self.brain(planning=True)
+            self.planning = b
+            b.hints.extend(carried.hints)
+            b.private_hints.extend(carried.private_hints)
+            b.hints.append(
+                "The last run reached its turn limit without finishing the task. Continue from what "
+                "the screen shows now: do not repeat what already happened, and finish the whole task."
+            )
+
     async def plan(self, b, t, routine=None):
         candidate = None
         try:
@@ -1325,7 +1354,7 @@ class Session:
                 self.planning = b
                 try:
                     if routine is None:
-                        result = await b.run(t.title)
+                        result, b = await self._run_and_continue(b, t.title)
                     else:
                         result = await routines.replay(b, routine)
                         if result is None:
@@ -1339,7 +1368,7 @@ class Session:
                             b.carry_sends(replayed)
                             b.hints.append(hint)
                             b.private_hints.append(hint)
-                            result = await b.run(routine.request)
+                            result, b = await self._run_and_continue(b, routine.request)
                 finally:
                     self.planning = None
             if b.cfg.guide:

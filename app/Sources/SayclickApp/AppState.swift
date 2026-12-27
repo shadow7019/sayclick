@@ -1676,6 +1676,26 @@ final class PermissionsModel: ObservableObject {
         AXIsProcessTrusted() && CGPreflightScreenCaptureAccess()
             && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     }
+    /// Ask macOS for what is still missing, so Sayclick appears under
+    /// Privacy & Security: TCC lists an app only after the app has asked,
+    /// and a permission the user never tapped a row for would never show
+    /// up there. Each prompt fires at most once per launch, and none at
+    /// all when everything is already granted. Called when onboarding
+    /// reaches the permissions step; the rows stay tappable for the
+    /// System Settings deep link.
+    static func requestMissing() {
+        if !AXIsProcessTrusted() {
+            _ = AXPermission.check(prompt: true)
+            promptedAX = true
+        }
+        if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+        }
+    }
+    /// The Accessibility prompt was shown this launch (TCC needs a moment
+    /// to register the app; the deep link stays useful meanwhile).
+    static var promptedAX = false
     static func open(_ pane: String) {
         // macOS lists an app under a privacy setting only after the app has asked for it.
         switch pane {
@@ -1687,7 +1707,7 @@ final class PermissionsModel: ObservableObject {
         case "Privacy_ScreenCapture":
             if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
         case "Privacy_Accessibility":
-            if !AXIsProcessTrusted() {
+            if !AXIsProcessTrusted(), !promptedAX {  // the auto prompt of this launch already asked
                 _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
             }
         default: break

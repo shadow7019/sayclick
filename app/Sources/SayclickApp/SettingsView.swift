@@ -559,7 +559,7 @@ struct SettingsView: View {
         Form {
             Section {
                 HStack(spacing: 12) {
-                    DropMark(size: 36)
+                    AppIconMark(size: 36)
                     VStack(alignment: .leading) {
                         Text("Sayclick").font(T.title)
                         Text("Version \(Sayclick.version). Open source, model-agnostic.").font(T.callout).foregroundStyle(P.ink2)

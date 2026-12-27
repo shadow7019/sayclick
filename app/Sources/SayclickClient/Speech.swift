@@ -14,6 +14,10 @@ public protocol SpeechEngine: AnyObject {
     func speak(_ text: String)
     /// Stop now and drop everything queued.
     func stop()
+    /// Audible output playing right now (anything queued included). The
+    /// echo guard keeps the microphone off while this is true, so Sayclick
+    /// never transcribes its own reply as a request.
+    var speaking: Bool { get }
 }
 
 /// What the user picked in Settings > Voice.
@@ -87,6 +91,9 @@ public final class SystemSpeech: SpeechEngine {
     }
 
     public func stop() { synth.stopSpeaking(at: .immediate) }
+
+    /// True while a line (queued ones included) is audible.
+    public var speaking: Bool { synth.isSpeaking || synth.isPaused }
 
     /// Installed voices for the Settings picker: (identifier, "Name (language)").
     public static var voices: [(id: String, name: String)] {
@@ -173,6 +180,14 @@ public final class OpenAISpeech: SpeechEngine {
         lock.unlock()
         sink.flush()
         fallback?.stop()
+    }
+
+    /// True while a line (queued or streaming, or the on-device fallback
+    /// after an error) is audible.
+    public var speaking: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return worker != nil || !queue.isEmpty || (fallback?.speaking ?? false)
     }
 
     func next(_ gen: Int) -> String? {

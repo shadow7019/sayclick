@@ -358,6 +358,15 @@ class LiveAgent:
             pcm = await self.audio_q.get()
             if pcm is None:
                 return
+            # Echo guard: while this agent's voice is going out to the
+            # speakers, an open microphone hears it again, and the model
+            # answers its own words — the duplicate acknowledgment, and the
+            # loop the user hears. Half-duplex backends cannot listen and
+            # talk at once anyway: drop their mic until the estimated
+            # playback has ended. Full-duplex backends keep the mic (barge-in
+            # has to work; the provider handles its own echo).
+            if not self.duplex and self.s.clock.now() < self.playing_until + PLAYBACK_SLACK_S:
+                continue
             self.metrics.audio_s += len(pcm) / 2 / 24000
             if voiced(pcm):
                 self.last_voice_t = self.s.clock.now()

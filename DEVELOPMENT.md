@@ -33,6 +33,13 @@ planner gets the fresh frame + element diff and checks the step landed the
 state it intended before the next line; a mismatch replans — it never says
 "done" on a step that did not land.
 
+- Shipped: the planner prompt treats a multi-part task (an assessment with
+  several questions, a long form) as one task — part to part without
+  waiting, done only when every part is finished — and a run that stops
+  only on its turn budget continues on a fresh brain
+  (`session._run_and_continue`, `Config.max_continuations`), so long tasks
+  no longer park on "Listening" mid-way.
+
 - Where: `src/sayclick/server/dispatch.py` (`verification_error`), the
   planner turn loop in `session.py`, `docs/VERIFY-AFTER-ACT.md` as the spec.
 - Done means: a scripted replay where a step silently fails (typed into the
@@ -60,8 +67,11 @@ open: the same event gets acknowledged twice, and the speaker output can be
 picked up by the mic again (echo). One acknowledgment per event, and
 half-duplex discipline: the mic is ducked or gated while Sayclick speaks.
 
-- Where: `src/sayclick/audio/voice.py`, `src/sayclick/audio/stt.py` (the
-  echo note), the LiveAgent `speak=` path in `session.py`.
+- Shipped: the brain drops the mic of half-duplex Live backends while its
+  own voice is playing (`LiveAgent._audio`, full-duplex keeps barge-in), and
+  the app gates `sendAudio` while a spoken reply plays
+  (`ClientSession.replySpeaking` + `SpeechEngine.speaking`).
+- Where: `src/sayclick/live/agent.py`, `app/Sources/SayclickClient/`.
 - Done means: a recorded session shows exactly one acknowledgment per
   event; the echo guard test feeds TTS output back through the STT stub and
   the transcript does not loop.
@@ -72,6 +82,8 @@ Spoken and overlay responses can cut off mid-sentence (max-tokens headroom,
 say-chunking). A long answer arrives whole — written and spoken — and the
 overlay shows all of it, not the last chunk.
 
+- Shipped: the speech bubble no longer caps a reply at four lines /
+  216 pt (`SpeechBubble`); replies wrap to full length.
 - Where: the `say` path in `src/sayclick/server/session.py`,
   `src/sayclick/audio/voice.py`, the overlay render in the app.
 - Done means: an end-to-end fixture where the model answers ~300 words
@@ -87,6 +99,10 @@ granted), deep-link to the right System Settings pane, re-check when the
 user comes back, and go-live stays blocked until Accessibility and Screen
 Recording are granted (microphone optional for keyboard-only use).
 
+- Shipped: onboarding asks for what is missing the moment the permissions
+  step appears (`PermissionsModel.requestMissing`), so Sayclick is listed
+  under Privacy & Security → Accessibility even without a row tap; the rows
+  keep their System Settings deep links and no prompt repeats this launch.
 - Where: `app/Sources/SayclickApp/OnboardingView.swift`,
   `AppState` permission capture, the brain's capability checks.
 - Done means: a fresh-install run on a clean Mac reaches a working task

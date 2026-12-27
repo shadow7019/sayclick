@@ -14,7 +14,10 @@ from sayclick.server.session import Session, failure_message
 
 def finish(result=None, raises=None, monkeypatch=None):
     async def run():
-        session = Session(Config())
+        # max_continuations=0: these tests cover the failure message itself;
+        # a max_turns run with continuation on keeps going instead (see
+        # test_run_continuation.py).
+        session = Session(Config(max_continuations=0))
         session.emit = AsyncMock()
         task = session.tasks.add("open my mail", activate=True)
         session.current = task.id

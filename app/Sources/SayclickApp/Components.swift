@@ -1,3 +1,4 @@
+import AppKit
 import SayclickClient
 import SayclickCore
 import SwiftUI
@@ -13,6 +14,32 @@ struct DropMark: View {
             .overlay(DropShape().stroke(.white.opacity(0.9), lineWidth: 1))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
+    }
+}
+
+/// The app's own icon — the same logo the Dock shows — as the interface
+/// mark. Drawn brand marks elsewhere stay as `DropMark`.
+struct AppIconMark: View {
+    var size: CGFloat = 16
+    var body: some View {
+        if let img = Self.icon(sized: size) {
+            Image(nsImage: img)
+                .interpolation(.high)
+                .resizable()
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            DropMark(size: size)
+        }
+    }
+
+    /// The bundle icon at `size` points (a copy: `applicationIconImage` is
+    /// shared and its size must not be changed), or nil when there is none.
+    private static func icon(sized: CGFloat) -> NSImage? {
+        let source = NSApp?.applicationIconImage
+        guard let source, source.size.width > 1, let copy = source.copy() as? NSImage else { return nil }
+        copy.size = NSSize(width: sized, height: sized)
+        return copy
     }
 }
 

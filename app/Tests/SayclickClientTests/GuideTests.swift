@@ -9,8 +9,11 @@ final class FakeSpeech: SpeechEngine {
     let name = "fake"
     var spoken: [String] = []
     var stops = 0
+    /// Settable so tests can exercise the echo guard.
+    var isSpeaking = false
     func speak(_ text: String) { spoken.append(text) }
     func stop() { stops += 1 }
+    var speaking: Bool { isSpeaking }
 }
 
 /// Records streamed PCM chunks; never makes a sound.
