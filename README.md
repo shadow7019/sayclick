@@ -52,7 +52,6 @@ Sayclick is Mac-only, like Skydive: macOS 14 or later on Apple silicon. Intel Ma
   <a href="https://github.com/shadow7019/sayclick/releases/latest/download/Sayclick-macOS.dmg"><img src="https://img.shields.io/badge/Download-Sayclick%20for%20macOS-black?style=for-the-badge&logo=apple" alt="Download Sayclick for macOS (DMG)"></a>
 </p>
 
-
 One line in Terminal (checks the SHA-256 before it installs anything, no sudo). Until the first release is published, the one-liner falls back to building from source automatically (clone + `make app`), and says so:
 
 ```bash
@@ -131,10 +130,6 @@ text provider and defaults for the others. To test just one model, use
 
 ## How it works
 
-<p align="center">
-  <img src="assets/sayclick-feature-how-it-works.png" alt="How Sayclick works: the screen stream and voice feed a planner model that writes one command per line, a fast decision model answers quick questions, each line passes a safety gate and goes to the executor on your Mac, and fresh frames flow back. Esc twice stops everything; touching the mouse or keyboard pauses it.">
-</p>
-
 ```mermaid
 flowchart LR
     S[Screen stream<br/>change-gated, timestamped] --> P
@@ -155,11 +150,6 @@ Sayclick implements the same behavior: [docs/skydive-study.md](docs/skydive-stud
 ## Features
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/sayclick-readme-hero-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/sayclick-readme-hero-light.png">
-    <img src="assets/sayclick-readme-hero-light.png" alt="Talk, it clicks. A spoken request, &quot;Find Jev in Directory&quot;, and the Sayclick cursor moving to the search field of a contacts app on a Mac.">
-  </picture>
 </p>
 
 ### Talk to it, steer it
@@ -292,15 +282,6 @@ Live mode is a preview. Results with real models are still being measured, and t
 
 ## The macOS app
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/sayclick-app-popover-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/sayclick-app-popover-light.png">
-    <img src="assets/sayclick-app-popover-light.png" alt="The Sayclick menu-bar popover: a field to ask Sayclick to do something with a Control-Space hint, the Dry-run, Background and Drive mode switch, and a running task, Search for Jev, with its finished steps, a Press Search step waiting 3 seconds, and a Stop button." width="360">
-  </picture>
-  <img src="assets/sayclick-app-onboarding-light.png" alt="Sayclick onboarding, step 4 of 6: Pick a model, with a provider menu, the model name, a field to paste the key into the Keychain, and a link to use the Demo model instead." width="440">
-</p>
-
 Sayclick for Mac is a menu-bar app in `app/` (Swift, macOS 14 or later). It captures the screen, streams it with your voice to the Sayclick brain, and runs the brain's commands. Build it with the Command Line Tools; Xcode is not needed.
 
 ```bash
@@ -343,10 +324,6 @@ If screen capture cannot start, the overlay says why. Check Screen Recording for
 
 **Four modes.** Pick one in the popover.
 
-<p align="center">
-  <img src="assets/sayclick-feature-modes.png" alt="Three modes. Dry-run shows what it would do and clicks nothing. Background works inside the target app and your pointer never moves. Drive uses your real mouse and keyboard, and you move to take over. Esc twice stops everything.">
-</p>
-
 | Mode | What it does | Your pointer | When you touch the mouse or keyboard |
 |---|---|---|---|
 | Dry-run | Plans the input and shows the companion at the target. Posts nothing. | untouched | the current command stops |
@@ -358,15 +335,7 @@ In Drive and Dry-run, moving the mouse or typing can interrupt a request while t
 
 In every mode, **Esc twice** within one second stops everything. Actions that need your confirmation show a pill with Cancel and Now; it waits for your answer, with no time limit — Cancel (or Esc) declines, Now approves:
 
-<p align="center">
-  <img src="assets/sayclick-app-confirm-light.png" alt="A confirmation pill over a Directory window: Press Search in 30 seconds, with Cancel and Now buttons, while the paused Sayclick companion waits on the Search button." width="600">
-</p>
-
 The companion shows what Sayclick is doing at a glance:
-
-<p align="center">
-  <img src="assets/sayclick-app-states-dark.png" alt="The Sayclick companion in seven states: Idle follows your cursor, Listening shows rings that follow your voice, Thinking shimmers, Working flies and leaves a trail, Paused is amber and still, Error shakes once with a plain message, Done has landed and verified.">
-</p>
 
 In Background mode, Sayclick checks that Cmd+A selected the entire text field before replacing its contents.
 
@@ -485,10 +454,6 @@ The model adds its time to first token: 1.2 s median for Gemini 3.1 Flash Lite t
 Measured from the end of speech to feedback, the first action and the first answer: [BENCHMARKS.md](BENCHMARKS.md). The benchmark runs offline with no model or network (`make bench-speed`), and the page is rendered from the committed raw runs.
 
 ## Sayclick compared
-
-<p align="center">
-  <img src="assets/sayclick-feature-compare.png" alt="Sayclick compared with the two products in the table below on open source, models, platforms and price. Sayclick: MIT, any model, macOS, free apart from your model usage.">
-</p>
 
 | | Sayclick | OpenAI Skydive | HeyClicky |
 |---|---|---|---|
