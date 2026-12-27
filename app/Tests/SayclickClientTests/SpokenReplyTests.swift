@@ -32,8 +32,8 @@ import Testing
                 finished.lock.lock()
                 defer { finished.lock.unlock() }
                 guard !finished.complete else { return }
-                guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else {
-                    finished.complete = true  // an empty buffer marks the end
+                guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 1 else {
+                    finished.complete = true  // macOS can end with a zero or one-frame sentinel
                     done.resume(returning: true)
                     return
                 }

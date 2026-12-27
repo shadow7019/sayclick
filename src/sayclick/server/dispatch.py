@@ -89,7 +89,7 @@ def stale(cmd, frame, latest, now):
     if cmd.verb in READS_ITS_FRAME:
         return False  # posts no input; its zoom comes from the turn's own frame (public #938)
     point = target(cmd, frame)
-    if not point or latest is frame or now - frame.t <= 1.5:
+    if not point or latest is frame:
         return False
     if (frame.width, frame.height, frame.meta.get("display")) != (
         latest.width,
@@ -97,7 +97,9 @@ def stale(cmd, frame, latest, now):
         latest.meta.get("display"),
     ):
         return True
-    if frame.jpeg == latest.jpeg:
+    if frame.display != latest.display:
+        return True
+    if now - frame.t <= 1.5 or frame.jpeg == latest.jpeg:
         return False
     x, y = point["x"], point["y"]
     u, v = cmd.args.get("x2", x), cmd.args.get("y2", y)

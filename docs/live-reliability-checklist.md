@@ -1,6 +1,6 @@
 # SayClick reliability checklist
 
-December 27, 2026 · improve/live-responsiveness · baseline 9fe205e · installed macOS 0.4.4 build 5
+December 27, 2026 · improve/live-responsiveness · baseline 9fe205e · installed macOS 0.4.4 build 6
 
 Functional input and screen reads used SayClick MCP only. No user screenshots, typed text, credentials or private logs are included. This is a focused engineering pass. Generic desktop autonomy remains unverified.
 
@@ -41,3 +41,15 @@ Use the repository development environment and the fixture instructions. The Pyt
 python -m pytest tests/test_{screen_review,local_decider,model_blip_retry,continuation_intent,quota_navigation_recovery,mcp_decide_label,mcp_task_outcome,brain,coordinates,frame_hold_recovery,frames_held,stop_before_send,navigation_dedup,general_navigation,gemini_providers,nim_provider,vision_check,session_audio_stop,voice_session_errors,frame_receive,frame_notifications,frame_wait_budget,repeat_guard_retype,live_grounding_diagnostics,live_visual_verifier,local_decider_word_forms,safety_decider_fallback,gate_focus_holds}.py
 app/scripts/test.sh --filter 'MappingAndPlan|ControlPermission|PointerTolerance|HistoryView|Answer|Capture|EmergencyStop|ElementTable|Onboarding|CompanionNotice|Interruption|SecureFieldMaskTests|SecureFieldWebFocus|SpokenReplyTests'
 ```
+
+## Build 6 follow-up
+
+| Priority and issue | Cause | Fix | Evidence and status |
+|---|---|---|---|
+| P0 inaccurate targeting | Without accessible elements the vision planner estimated label positions | Supply bounded on-device Vision text centers from the same masked frame in planner coordinates, outside the run log | Native synthetic image and coordinate tests passed. Live Safari selected three correct labels. The contribution of OCR alone was not isolated. |
+| P0 stale geometry | The 1.5 second shortcut preceded display checks | Check geometry before age | Automated display switch and resize passed. Physical monitor changes untested. |
+| P0 stalled batch | Wait commands counted as usable even without an action. First-N wording missed the batch matcher | Prompt for a different approach after two idle turns and stop at five. Exempt explicit monitoring | Simulated wait loop and explicit wait passed. A successful input without visible progress can still evade this guard. |
+| P1 quota diagnostics | Provider body appended to actionable guidance | Omit raw quota payload | Regression passed. A live 429 stopped the original task after selecting item 3. After reinstall a separate planner request advanced once to item 4 without replaying the selection. MCP observation confirmed 3 completed, 3 selections, 0 wrong, 0 duplicate, 169 s including interruption. Uninterrupted 38-item autonomy remains open. |
+| P2 speech test timeout | Synthesizer finished with one frame instead of zero | Accept either sentinel and retain audio peak and length assertions | Focused Swift groups reported 63 core, 73 client and 22 app tests, no failures, one opt-in skip. This tests synthesis, not live microphone interruption. |
+
+Final focused Python run with SAYCLICK_TEST_VISION=1 added test_label_centers, test_server and test_inspect_never_aborts to the preceding command. 556 passed in 18.65 seconds. Signed build 6 was installed and verified. Desktop tests used SayClick MCP only.

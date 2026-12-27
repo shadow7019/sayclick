@@ -72,3 +72,22 @@ def test_empty_batch_does_not_consume_entire_time_budget():
     result = asyncio.run(brain.run("Complete all 38 items"))
     assert result.status == "stuck" and result.turns == 3
     assert _clicks(backend) == 0
+
+
+def test_idle_batch_stops_before_spending_remaining_calls():
+    brain, _, _, _ = _live("wait 100\n", max_turns=8)
+    result = asyncio.run(brain.run("Complete the first 3 items"))
+    assert result.status == "stuck" and result.turns == 5
+
+
+def test_explicit_wait_is_preserved():
+    brain, _, _, _ = _live("wait 100\n", max_turns=6)
+    result = asyncio.run(brain.run("Wait for all 3 items to load"))
+    assert result.status == "max_turns"
+
+
+def test_quota_message_omits_provider_payload():
+    brain, _, _, _ = _live("")
+    brain.provider = Planner(ProviderError("HTTP 429 quota exhausted private-detail", status=429))
+    result = asyncio.run(brain.run("Click once"))
+    assert "quota exhausted" in result.error and "private-detail" not in result.error
