@@ -119,9 +119,24 @@ def _network(e: BaseException) -> bool:
     return isinstance(e, (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError))
 
 
+def quota_exhausted(exc: BaseException) -> bool:
+    """Hard quota/billing failures, not ordinary short rate limits."""
+    for e in _chain(exc):
+        if _status(e) == 429:
+            message = str(e).lower()
+            if any(marker in message for marker in (
+                "exceeded your current quota", "insufficient_quota", "quota exhausted",
+                "quota has been exceeded", "daily quota", "billing hard limit",
+            )):
+                return True
+    return False
+
+
 def blip_delay(exc: BaseException) -> float | None:
     """Seconds to wait before planning the turn once more, or None when the
     failure is not a blip. Retry-After is honoured up to BLIP_MAX_WAIT_S."""
+    if quota_exhausted(exc):
+        return None
     for e in _chain(exc):
         if _status(e) in BLIP_STATUS:
             wait = getattr(e, "retry_after", None)
@@ -133,6 +148,8 @@ def blip_delay(exc: BaseException) -> float | None:
 
 def next_step(exc: BaseException) -> str | None:
     """What the user can do about a failed model call, in one sentence."""
+    if quota_exhausted(exc):
+        return "Model quota exhausted. Check provider quota/billing or select another model; resume from the current screen."
     for e in _chain(exc):
         status = _status(e)
         if status in (401, 403):

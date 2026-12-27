@@ -33,7 +33,9 @@ from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
+from ..decide.base import Answer
 from ..providers import get_provider
+from ..navigation import NavigationLedger
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
@@ -313,6 +315,8 @@ class Session:
         # Tasks whose last run ended on a question to the user (public #1164):
         # MCP reports them as needing input, not completed.
         self.asked = set()
+        self.mcp_navigation = NavigationLedger()
+        self.mcp_navigation_at = 0.0
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
         # When and after which command a line last moved keyboard focus
@@ -1127,6 +1131,22 @@ class Session:
                 draw_visible="draw.visible" in self.capabilities and not self.local,
             ),
         )
+        # Same direct vendor only: the app disclosed this recipient already.
+        # A saved key for another vendor is not consent to send it screenshots.
+        fallback = getattr(cfg, "fallback_provider", "").strip()
+        selected = provider or cfg.provider
+        if (
+            planning and model is None and fallback and selected == cfg.provider
+            and fallback != selected and split_spec(fallback)[0] == split_spec(selected)[0]
+            and split_spec(selected)[0] in {"gemini", "nim"}
+            and split_spec(fallback)[1]
+        ):
+            try:
+                candidate = get_provider(fallback, cfg)
+                if candidate.supports_images:
+                    b.quota_fallback = candidate
+            except Exception:
+                log("Configured quota fallback could not be initialized; primary planner stays selected")
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
             b.hints.append(BACKGROUND_HINT)
         if planning and self.draw_notes:
@@ -1195,6 +1215,8 @@ class Session:
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
         self.idle()
+        self.mcp_navigation = NavigationLedger()
+        self.mcp_navigation_at = 0.0
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
@@ -1371,6 +1393,8 @@ class Session:
                         else f"not finished ({result.status})"
                     )
                 self.remember(t, outcome)
+            if getattr(b, "quota_fallback_used", ""):
+                self.tasks.note(f"Primary quota exhausted; continued with configured {b.quota_fallback_used}.", t.id)
             # "asked": the model put a question to the user (spoken as a say
             # line); the user answers with a new request. Not a failure.
             if result.status in ("done", "asked"):
@@ -1384,6 +1408,11 @@ class Session:
                 if result.status == "timeout" or timed_out(result.error or ""):
                     message = with_hint(message, slow_local_hint(self.cfg, self.platform))
                 self.tasks.note(failure_note(result, message), t.id)
+                if getattr(result, "failed_model", ""):
+                    self.tasks.note(
+                        f"Progress retained on screen ({result.commands} commands from completed turns). "
+                        "Inspect the current screen before continuing; do not replay earlier actions.", t.id,
+                    )
                 self.stopped.add(t.id)
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
@@ -1932,7 +1961,17 @@ class Session:
 
                 async def act():
                     await self.fresh()
-                    return await self.brain().raw(args["lines"])
+                    # MCP clients commonly issue open and shortcut in separate calls.
+                    # Keep a brief ledger across calls; never retain literal URLs.
+                    now = time.monotonic()
+                    if now - self.mcp_navigation_at > 15:
+                        self.mcp_navigation = NavigationLedger()
+                    b = self.brain()
+                    b.navigation = self.mcp_navigation
+                    try:
+                        return await b.raw(args["lines"])
+                    finally:
+                        self.mcp_navigation_at = time.monotonic()
 
                 self.job = asyncio.create_task(act())
                 try:
@@ -1953,10 +1992,18 @@ class Session:
                     await self.label("Thinking")
                 try:
                     await self.fresh()
-                    answers = await get_decider(self.cfg.decider, self.cfg).decide(
-                        [Question(**q) for q in args["questions"]],
-                        images=self.ring.latest(),
-                    )
+                    decision = get_decider(self.cfg.decider, self.cfg)
+                    questions = [Question(**q) for q in args["questions"]]
+                    if getattr(decision, "offline", False):
+                        # LocalDecider is a safety heuristic, not a vision model.
+                        # Do not present its arbitrary defaults as screen predictions.
+                        return [
+                            dict(asdict(Answer(q.name, q.kind, backend=decision.name)),
+                                 status="unsupported",
+                                 error="Configured offline checker cannot reason about screens. Select a vision-capable decider or inspect the screen with observe.")
+                            for q in questions
+                        ]
+                    answers = await decision.decide(questions, images=self.ring.latest())
                 finally:
                     if thinking and self.status == "Thinking":
                         await self.label(before)

@@ -46,7 +46,7 @@ from ..decide import base as dq
 from ..decide.base import Decider
 from ..open_links import SCHEME
 from ..navigation import NavigationLedger, multiple_tabs_requested
-from ..providers.base import Message, Provider, ProviderError, blip_delay, next_step, unreadable_reply
+from ..providers.base import Message, Provider, ProviderError, blip_delay, next_step, quota_exhausted, unreadable_reply
 from ..redact import error_text
 from ..safety.gate import (
     AX_FOCUS_FAILED,
@@ -613,6 +613,8 @@ class Brain:
         frame_ready: Callable[[Frame], bool] | None = None,
     ):
         self.provider = provider
+        self.quota_fallback: Provider | None = None  # set only by trusted session configuration
+        self.quota_fallback_used = ""
         # (reason, brain time the hold was reported) while the client holds
         # screen frames, else None (server/session.py). No turn plans on, and
         # no done is judged from, a frame that arrived before the hold.
@@ -3078,6 +3080,23 @@ class Brain:
                         "lines only, one per line, with no XML or tool-call markup."
                     )
                     turn -= 1  # the same turn again
+                    continue
+                if (
+                    self._model_failed and quota_exhausted(exc) and self.quota_fallback is not None
+                    and self._turn_commands == 0 and not self.killswitch.stopped
+                ):
+                    # Nothing reached the dispatcher in this turn. Keep earlier progress,
+                    # the task, feedback and navigation ledger; only replace the planner.
+                    fallback, self.quota_fallback = self.quota_fallback, None
+                    old = self.provider.name
+                    self.provider = fallback
+                    self.quota_fallback_used = fallback.name
+                    self.space = coordinate_space(fallback, self.cfg.coordinate_space)
+                    self.print(f"Model quota exhausted ({old}); continuing with configured {fallback.name}")
+                    self._log("quota_fallback", turn=turn, previous=old, provider=fallback.name)
+                    self.feedback = feedback_before + [f for f in self.feedback if f not in feedback_before]
+                    self.extra_images = images_before + self.extra_images
+                    turn -= 1
                     continue
                 wait = blip_delay(exc) if self._model_failed else None
                 if wait is not None and not blip_retried and self._turn_commands == 0 and not self.killswitch.stopped:

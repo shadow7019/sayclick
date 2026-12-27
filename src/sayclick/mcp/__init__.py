@@ -190,7 +190,7 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
 
     @m.tool()
     async def sayclick_decide(questions: list[Decision]) -> list[dict]:
-        """Ask predicate, choice (options) or score (levels) questions about the screen without acting."""
+        """Ask screen questions without acting. An offline safety checker returns unsupported, not a guess."""
         return await bridge.call("decide", questions=[q.model_dump() for q in questions])
 
     @m.tool()
