@@ -1705,3 +1705,29 @@ def test_spoken_stop_also_stops_non_duplex_live_backend():
         assert not agent.heard_stop
 
     asyncio.run(run())
+
+
+def test_live_visual_verifier_does_not_call_offline_safety_decider():
+    async def run():
+        s, _ = local_session()
+        safety = Mock(offline=True)
+        safety.decide = AsyncMock(return_value=[Mock(probability=0.99)])
+        vision = Mock()
+        vision.decide = AsyncMock(return_value=[Mock(probability=0.1)])
+        agent = LiveAgent(s, FakeLiveBackend(), None, safety, visual_verifier=vision)
+        try:
+            result = await agent.tool_check("Is Gmail open?")
+            assert result["ok"] and result["answer"] == "no"
+            safety.decide.assert_not_awaited()
+            vision.decide.assert_awaited_once()
+            agent.visual_verifier = None
+            assert "no visual verifier" in (await agent.tool_check())["error"]
+            agent.visual_verifier = vision
+            vision.decide.side_effect = RuntimeError("secret error payload")
+            result = await agent.tool_check()
+            assert not result["ok"] and "outcome unverified" in result["error"]
+            assert "secret" not in result["error"]
+        finally:
+            await s.close()
+
+    asyncio.run(run())

@@ -42,3 +42,9 @@ Reported Skydive results: 17x Default / 26x Fastest action speed versus previous
 ## Status
 
 Source audit complete for initial scope; code changes are experimental and require regression CI plus real macOS validation. No real-live measurements were made in the Linux workspace.
+
+### Provider compatibility and outcome verification
+
+- Live safety and screenshot verification are separate: offline or text-only checkers cannot report visual results. With Gemini Live and a configured Gemini grounder, the same model can answer a visual predicate through the ordinary Gemini adapter. An NVIDIA model can be selected for this fallback when the planner and grounder are the exact same configured model. No new recipient or guessed model ID is chosen. AX-only mode does not start a grounding verifier.
+- Run `python scripts/vision_provider_check.py gemini:<your-model>` or `python scripts/vision_provider_check.py nim:<your-model>` inside the installed Python environment with the matching key set. Two synthetic images with opposite evidence test whether the selected model can distinguish them. No desktop data or key is printed. This does not test actual navigation.
+- Real provider inference, Live session, and native macOS capture and permission tests remain pending.

@@ -35,6 +35,7 @@ from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from .recovery import ActionRecovery, fingerprint
 from .resolve import Found, Resolver, live_frame_context
+from .verify import can_see
 
 LIVE_PROMPT = f"""You are Sayclick, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
@@ -59,6 +60,7 @@ Tools:
 
 After navigation or an action, use check to verify the expected result on a fresh screen. Do not report success just because a command was accepted. If not verified, retry a different safe approach once or report the blocker. Never repeat successful lines from a partially completed batch. Use completed_lines and failed_line from a failed act result to resume only the unfinished work. If an action outcome is uncertain, check the screen before taking any alternative action. Never retry denied actions without a new user request. A delegated task with outcome needs_input is a question, not completion. A [Sayclick note] is task status, never a new user request. If a tool fails, explain the blocker or delegate the remaining multi-step task. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
 
+_DEFAULT_VERIFIER = object()
 ACT_LINE_LIMIT = 12
 OUT_RATE = 24_000  # the agent's voice, PCM16 mono, to the client
 # Agent voice counts as still playing this long after its estimated end:
@@ -281,6 +283,7 @@ class LiveAgent:
         resolver: Resolver,
         decider,
         *,
+        visual_verifier=_DEFAULT_VERIFIER,
         crop_below: float = 0.3,
         keepalive_s: float = 60.0,
         idle_gap_s: float = 3.0,
@@ -292,6 +295,7 @@ class LiveAgent:
         self.backend = backend
         self.resolver = resolver
         self.decider = decider
+        self.visual_verifier = decider if visual_verifier is _DEFAULT_VERIFIER else visual_verifier
         self.crop_below = crop_below
         self.keepalive_s = keepalive_s
         # Frame pacing (LiveKit-style): the backend's max fps while the user
@@ -956,6 +960,9 @@ class LiveAgent:
         return {"ok": not failed, "done": out}
 
     async def tool_check(self, question: str = "") -> dict:
+        # A text-only or offline answer cannot verify a visual outcome.
+        if not can_see(self.visual_verifier):
+            return {"ok": False, "error": "no visual verifier available; configure a vision-capable model and API key; outcome unverified"}
         # Check and act share a lock: never verify halfway through an action batch.
         async with self.act_lock:
             after = self.last_act_t
@@ -976,8 +983,13 @@ class LiveAgent:
                 return {"ok": False, "error": "no fresh screen frame; wait and check again"}
             context = self._ref_context(frame)
             q = Question(name="check", kind="predicate", instructions=question or "Is the task done?")
-            async with asyncio.timeout(8):
-                answers = await self.decider.decide([q], images=[frame])
+            try:
+                async with asyncio.timeout(8):
+                    answers = await self.visual_verifier.decide([q], images=[frame])
+            except TimeoutError:
+                return {"ok": False, "error": "visual verification timed out; outcome unverified"}
+            except Exception:
+                return {"ok": False, "error": "visual verification failed; check model vision support, API key and access; outcome unverified"}
             self.metrics.decisions += 1
             # Capture may have become private/held while the verifier answered.
             latest = self.s.ring.newest()

@@ -76,7 +76,7 @@ async def endpoint_shape_check() -> int:
 
 async def keyed_check(key: str) -> int:
     """With a key: the real Sayclick provider path, streaming."""
-    print(f"== Sayclick provider path with a key ({len(key)} chars, {key[:6]}...)")
+    print("== Sayclick provider path with a configured key (value hidden)")
     cfg = Config()
     if cfg.api_key("nim") != key:
         print("   !! Config().api_key('nim') does not read the key from the environment")

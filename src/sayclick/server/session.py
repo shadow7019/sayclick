@@ -1558,6 +1558,7 @@ class Session:
 
     async def live_start(self, provider=None, speak=False):
         from ..live import LiveAgent, ProviderGrounder, Resolver, fallbacks, make_backend
+        from ..live.verify import choose_verifier
 
         if self.live is not None or self.guard_tripped():
             return
@@ -1614,7 +1615,8 @@ class Session:
                 decider = get_decider(cfg.decider, cfg)
                 elements = self.elements if self.target_app and not self.local else None
                 resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
-                agent = LiveAgent(self, backend, resolver, decider, speak=speak)
+                verifier = choose_verifier(decider, cfg, candidate, grounder)
+                agent = LiveAgent(self, backend, resolver, decider, speak=speak, visual_verifier=verifier)
                 resolver.context = agent._ref_context
                 resolver.usable = agent._target_frame_usable
                 await agent.start()
