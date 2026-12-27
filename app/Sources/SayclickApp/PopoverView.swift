@@ -430,14 +430,15 @@ struct ExpandedAnswerView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Picker("View", selection: $showConversation) {
-                    Text("Latest answer").tag(false)
-                    Text("Conversation").tag(true)
+                    Text("Latest answer").tag(false).accessibilityIdentifier("answer-mode-latest")
+                    Text("Conversation").tag(true).accessibilityIdentifier("answer-mode-conversation")
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(maxWidth: 300)
                 Spacer()
                 Button("Copy answer") { state.copyAnswer() }
+                    .accessibilityIdentifier("answer-copy")
                     .disabled(state.answer == nil)
             }
             Divider()
@@ -459,6 +460,7 @@ struct ExpandedAnswerView: View {
                             Text("What happened").font(.headline)
                         }
                         Text(state.answer ?? "No answer yet.").textSelection(.enabled)
+                            .accessibilityIdentifier("answer-full-text")
                     }
                 }
                 .font(.system(size: 15))

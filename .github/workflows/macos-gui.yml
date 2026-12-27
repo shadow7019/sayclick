@@ -1,0 +1,74 @@
+# Optional live UI smoke lane; uses synthetic data only on a hosted Mac.
+name: macOS GUI smoke
+
+on:
+  push:
+    branches: [improve/live-responsiveness]
+    paths:
+      - 'app/**'
+      - 'src/**'
+      - 'scripts/install.sh'
+      - 'scripts/ci/macos_gui_smoke.py'
+      - '.github/workflows/macos-gui.yml'
+      - 'pyproject.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-gui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-gui:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      SAYCLICK_KEYCHAIN_SERVICE: ai.sayclick.gui-tests
+      SAYCLICK_SIGNING: adhoc
+      APPIUM_HOME: ${{ runner.temp }}/sayclick-appium-home
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build app, fixture and local brain
+        id: bundle
+        run: |
+          mkdir -p gui-results
+          sw_vers
+          xcodebuild -version
+          scripts/install.sh --debug 2>&1 | tee gui-results/build.log
+        shell: bash
+      - name: Native Demo self-test (no keys or desktop access)
+        run: python scripts/ci/macos_gui_smoke.py self-test --output gui-results/native
+      - name: Install pinned Appium and Mac2 driver
+        id: driver
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/sayclick-appium" --no-audit --no-fund appium@3.1.2
+          "$RUNNER_TEMP/sayclick-appium/node_modules/.bin/appium" driver install mac2@4.3.6
+      - name: Exercise actual answer window and fixture with XCTest
+        if: ${{ !cancelled() && steps.driver.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p gui-results/appium
+          "$RUNNER_TEMP/sayclick-appium/node_modules/.bin/appium" --address 127.0.0.1 --port 4723 > gui-results/appium/server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          python scripts/ci/macos_gui_smoke.py appium --output gui-results/appium
+      - name: Save synthetic test results and diagnostics
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: sayclick-macos-gui
+          path: gui-results/
+          retention-days: 7
+          if-no-files-found: warn

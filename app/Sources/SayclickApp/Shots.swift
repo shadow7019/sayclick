@@ -22,11 +22,19 @@ enum Shots {
     static func run(name: String, argv: [String]) {
         isolateSettings()
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        // Appium uses the same sample views, with a bounded interactive lifetime.
+        // Normal screenshot rendering keeps its original four-second lifetime.
+        let interactive = argv.contains("--gui-test") && name == "answer"
+            && ProcessInfo.processInfo.environment["SAYCLICK_GUI_TEST"] == "1"
+        app.setActivationPolicy(interactive ? .regular : .accessory)
         if let i = argv.firstIndex(of: "--theme"), i + 1 < argv.count {
             app.appearance = NSAppearance(named: argv[i + 1] == "dark" ? .darkAqua : .aqua)
         }
         let state = sample()
+        if interactive {
+            state.appendConversation(role: "You", text: "GUI fixture question")
+            state.showAnswer("GUI fixture answer: first line.\nSecond line is preserved.")
+        }
         let w: NSWindow
         switch name {
         case "popover", "popover-demo":
@@ -61,6 +69,10 @@ enum Shots {
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         w.center()
         w.orderFrontRegardless()
+        if interactive {
+            w.makeKeyAndOrderFront(nil)
+            app.activate(ignoringOtherApps: true)
+        }
         keep.append(w)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             let mainH = CGDisplayBounds(CGMainDisplayID()).height
@@ -72,7 +84,7 @@ enum Shots {
             }
             print("window \(w.windowNumber) \(s)")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { exit(0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (interactive ? 240 : 4)) { exit(0) }
         app.run()
     }
 
