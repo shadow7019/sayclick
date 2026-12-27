@@ -85,7 +85,7 @@ public enum BrainLaunch {
     /// falls back to an offline checker without one). Other saved keys stay
     /// in the Keychain.
     public static func brainKeyAccounts(provider name: String, liveProvider: String,
-                                        grounder: String? = nil, decider: String? = nil) -> [String] {
+                                        grounder: String? = nil, decider: String? = nil, speech: String? = nil) -> [String] {
         let liveVendor = liveProvider.split(separator: ":").first.map { $0.lowercased() } ?? ""
         let liveKey = ["gemini-live": "GEMINI_API_KEY", "gemini": "GEMINI_API_KEY", "gemini-duplex": "GEMINI_API_KEY",
                        "openai-realtime": "OPENAI_API_KEY", "realtime": "OPENAI_API_KEY",
@@ -106,7 +106,7 @@ public enum BrainLaunch {
             }
         }
         var out: [String] = []
-        for a in [provider(named: name).keyAccount, liveKey, "OPENAI_API_KEY", account(grounder), account(decider)].compactMap({ $0 }) where !out.contains(a) {
+        for a in [provider(named: name).keyAccount, liveKey, "OPENAI_API_KEY", account(grounder), account(decider), account(speech)].compactMap({ $0 }) where !out.contains(a) {
             out.append(a)
         }
         return out
@@ -390,16 +390,49 @@ public enum BrainLaunch {
     /// this Mac: speech-to-text goes to a Whisper server on 127.0.0.1 (the
     /// brain refuses any other host). `language` is an ISO 639-1 code, "" =
     /// detect. Command and setting names stay English whatever it is.
+    /// Explicit screenshot grounder choices. The brain config remains the default.
+    public enum Grounding {
+        public static let choices: [(id: String, title: String)] = [
+            ("configured", "Brain configuration"),
+            ("ax-only", "Accessibility only"),
+            ("gemini:gemini-3.1-flash-lite", "Gemini Flash-Lite (vision)"),
+            ("nim:nvidia/nemotron-3.5-super-vl-120b-a12b", "NVIDIA Nemotron VL (vision)"),
+        ]
+        public static func validated(_ value: String?) -> String {
+            choices.contains(where: { $0.id == value }) ? (value ?? "configured") : "configured"
+        }
+        public static func spec(_ value: String) -> String? {
+            switch validated(value) {
+            case "configured": return nil
+            case "ax-only": return ""
+            default: return value
+            }
+        }
+    }
+
     public struct Voice: Equatable, Sendable {
         public var local: Bool
         public var language: String
         /// A speech model the brain runs on this Mac (LocalSpeechModel id),
         /// "" = none. When set it is the speech-to-text, whatever `local` says.
         public var model: String
-        public init(local: Bool = false, language: String = "", model: String = "") {
+        public var hosted: String
+        public init(local: Bool = false, language: String = "", model: String = "", hosted: String = "") {
             self.local = local
             self.language = language
             self.model = model
+            self.hosted = Self.validHosted(hosted)
+        }
+
+        /// Explicit choices only; automatic uses the brain configuration.
+        public static let hostedChoices: [(spec: String, label: String, key: String?)] = [
+            ("", "Brain configuration (automatic)", nil),
+            ("gemini:gemini-3.1-flash-lite", "Gemini Flash-Lite", "GEMINI_API_KEY"),
+            ("openai:gpt-4o-mini-transcribe", "OpenAI Transcribe", "OPENAI_API_KEY"),
+            ("deepseek:asr", "DeepSeek ASR", "DEEPSEEK_API_KEY"),
+        ]
+        public static func validHosted(_ raw: String?) -> String {
+            hostedChoices.contains(where: { $0.spec == raw }) ? (raw ?? "") : ""
         }
 
         public static let localSTT = "whisper-local"
@@ -420,6 +453,8 @@ public enum BrainLaunch {
                 out += ["--stt", m.id]  // a speech model the brain runs itself
             } else if local {
                 out += ["--stt", Self.localSTT]
+            } else if !hosted.isEmpty && Self.validHosted(hosted) == hosted {
+                out += ["--stt", hosted]
             }
             if Self.languages.contains(where: { $0.code == language && !$0.code.isEmpty }) {
                 out += ["--stt-language", language]

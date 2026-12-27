@@ -9,6 +9,7 @@ struct PopoverView: View {
     @ObservedObject var state: AppState
     var openSettings: () -> Void = {}
     var openHistory: () -> Void = {}
+    var openAnswer: () -> Void = {}
     /// The tallest the box may be on the screen it opens on
     /// (`CommandBox.maxHeight`); nil for previews and `--shot` renders.
     var maximumHeight: CGFloat?
@@ -306,6 +307,7 @@ struct PopoverView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 Button("Copy") { state.copyAnswer() }.buttonStyle(SecondaryButton())
+                Button("Expand", action: openAnswer).buttonStyle(SecondaryButton())
                 if !state.answerIsProblem {  // an error is for reading, never for typing into an app
                     Button("Insert") { state.insertAnswer() }.buttonStyle(SecondaryButton())
                         .help("Types the answer into the field you were in, through the safety checks, in the current mode.")
@@ -415,5 +417,56 @@ struct PopoverView: View {
         let f = DateFormatter()
         f.dateFormat = "EEE"
         return f.string(from: d)
+    }
+}
+
+
+/// A user-opened reading window, independent of the compact command popover.
+struct ExpandedAnswerView: View {
+    @ObservedObject var state: AppState
+    @State private var showConversation = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Picker("View", selection: $showConversation) {
+                    Text("Latest answer").tag(false)
+                    Text("Conversation").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 300)
+                Spacer()
+                Button("Copy answer") { state.copyAnswer() }
+                    .disabled(state.answer == nil)
+            }
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if showConversation {
+                        if state.conversation.isEmpty {
+                            Text("No conversation yet.").foregroundStyle(.secondary)
+                        }
+                        ForEach(state.conversation) { entry in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(entry.role).font(.headline)
+                                Text(entry.text).textSelection(.enabled)
+                            }
+                            Divider()
+                        }
+                    } else {
+                        if state.answerIsProblem {
+                            Text("What happened").font(.headline)
+                        }
+                        Text(state.answer ?? "No answer yet.").textSelection(.enabled)
+                    }
+                }
+                .font(.system(size: 15))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 8)
+            }
+        }
+        .padding(24)
+        .frame(minWidth: 480, minHeight: 320)
     }
 }

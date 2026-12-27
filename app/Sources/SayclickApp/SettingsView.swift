@@ -1,3 +1,4 @@
+import Foundation
 import SayclickClient
 import SayclickCore
 import SwiftUI
@@ -200,6 +201,11 @@ struct SettingsView: View {
                 Text("Catalog candidates; live desktop performance is not yet verified. Custom model IDs are still supported.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
+            Button(checkingVision ? "Testing vision…" : "Test selected model vision") { checkVision() }
+                .disabled(checkingVision || state.current != nil || state.live || state.provider == "Demo" || state.provider == ChatGPTPlan.providerName)
+            Text("Sends two generated test images to the selected model, not your screen. Normal API charges may apply.")
+                .font(T.callout).foregroundStyle(P.ink2)
+            if let message = visionCheckMessage { Text(message).font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled) }
             ModelPicksNote(provider: state.provider, model: state.model)
             ChatGPTPlanRow(state: state)
         }
@@ -225,6 +231,8 @@ struct SettingsView: View {
     @ViewState var liveModelDraft = ""
     @ViewState var checkedKeyMessage: String?
     @ViewState var checkingKey = false
+    @ViewState var checkingVision = false
+    @ViewState var visionCheckMessage: String?
 
     private var validLiveModelDraft: Bool {
         let spec = liveModelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -243,13 +251,17 @@ struct SettingsView: View {
                 }
                 Text("Use a Gemini Live or OpenAI Realtime model. Apply restarts the local brain; stop Live and active tasks first. NVIDIA NIM is a planner or vision model, not a Live voice provider.")
                     .font(T.callout).foregroundStyle(P.ink2)
-                LabeledContent("Screenshot grounder") {
+                Picker("Screenshot grounder", selection: $state.grounderChoice) {
+                    ForEach(BrainLaunch.Grounding.choices, id: \.id) { option in Text(option.title).tag(option.id) }
+                }
+                .disabled(state.current != nil || state.live || state.listening)
+                LabeledContent("Active grounder") {
                     Text(state.grounderSpec.isEmpty ? "Accessibility only" : state.grounderSpec).font(T.mono).textSelection(.enabled)
                 }
                 LabeledContent("Safety checker") {
                     Text(state.deciderSpec ?? "Brain default").font(T.mono).textSelection(.enabled)
                 }
-                Text("Grounding and safety models are read from the brain configuration. A saved key alone does not establish model vision capability.")
+                Text("Choose a separate vision grounder for Live, or use the brain configuration. The safety checker is independent. A saved key alone does not establish model vision capability.")
                     .font(T.callout).foregroundStyle(P.ink2)
                 if let error = state.liveDetail, !state.live {
                     Text(error).font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
@@ -289,7 +301,7 @@ struct SettingsView: View {
                     Text("The planner key does not enable native realtime speech. Live voice uses its separately selected provider.")
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
-                Text("Keys stay in your login Keychain. Sayclick hands keys for the selected planner, Live, configured grounder and safety checker only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
+                Text("Keys stay in your login Keychain. Sayclick hands keys for the selected planner, Live, configured speech recognition, grounder and safety checker only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
         }
@@ -299,6 +311,50 @@ struct SettingsView: View {
         }
         .onChange(of: state.provider) { _, provider in
             if let account = BrainLaunch.provider(named: provider).keyAccount { keyAccount = account }
+        }
+    }
+
+    /// The separate short-lived diagnostic process receives only the chosen
+    /// planner's key and synthetic images. It never opens a screen session.
+    func checkVision() {
+        guard !checkingVision else { return }
+        let spec = state.providerSpec
+        var keys: [String: String] = [:]
+        if let account = BrainLaunch.provider(named: state.provider).keyAccount {
+            guard let key = KeychainStore.read(account: account) else {
+                visionCheckMessage = "Save the selected model provider's API key first."
+                return
+            }
+            keys[account] = key
+        }
+        guard let command = try? BrainProcess.tool(["vision-check", "--provider", spec]) else {
+            visionCheckMessage = "The local brain is unavailable. Rebuild Sayclick with make install."
+            return
+        }
+        checkingVision = true
+        visionCheckMessage = nil
+        let env = BrainLaunch.childEnvironment(base: ProcessInfo.processInfo.environment, keys: keys)
+        Task { @MainActor in
+            let result = await Task.detached(priority: .userInitiated) { () -> String in
+                let process = Process(), out = Pipe()
+                process.executableURL = URL(fileURLWithPath: command.executable)
+                process.arguments = command.arguments
+                process.environment = env
+                process.standardOutput = out
+                process.standardError = FileHandle.nullDevice
+                process.standardInput = FileHandle.nullDevice
+                do {
+                    try process.run()
+                    let data = out.fileHandleForReading.readDataToEndOfFile()
+                    process.waitUntilExit()
+                    let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                    return text.isEmpty ? "Vision check did not return a result." : String(text.prefix(1200))
+                } catch {
+                    return "Could not start the local vision check."
+                }
+            }.value
+            checkingVision = false
+            visionCheckMessage = "\(spec): \(result)"
         }
     }
 

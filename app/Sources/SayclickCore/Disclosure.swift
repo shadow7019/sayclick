@@ -161,6 +161,12 @@ public enum Disclosure {
         return configValue(section: "", key: "decider", configText: configText)
     }
 
+    /// The configured speech-to-text route (explicit choices take precedence).
+    public static func sttSpec(env: [String: String], configText: String?) -> String? {
+        if let v = env["SAYCLICK_STT"], !v.isEmpty { return v }
+        return configValue(section: "", key: "stt", configText: configText)
+    }
+
     /// The screenshot grounding route, including an explicit AX-only empty spec.
     public static func grounderSpec(env: [String: String], configText: String?) -> String {
         if let v = env["SAYCLICK_GROUNDER"] { return v }

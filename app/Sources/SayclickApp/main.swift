@@ -167,6 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func commandView(on screen: NSScreen) -> PopoverView {
         PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
                     openHistory: { [weak self] in self?.show("history") },
+                    openAnswer: { [weak self] in self?.show("answer") },
                     maximumHeight: CommandBox.maxHeight(visibleFrame: screen.visibleFrame))
     }
 
@@ -440,6 +441,10 @@ enum AppWindows {
             view = AnyView(HistoryView(state: state))
             title = "History"
             style.insert(.fullSizeContentView)
+        case "answer":
+            view = AnyView(ExpandedAnswerView(state: state))
+            title = "Sayclick — Answer"
+            style.insert(.resizable)
         case "disclosure":
             view = AnyView(DisclosureView(state: state, done: onboardingDone))
             title = "What Sayclick sends"
@@ -450,6 +455,10 @@ enum AppWindows {
         let w = NSWindow(contentViewController: host)
         w.styleMask = style
         w.title = title
+        if name == "answer" {
+            w.setContentSize(NSSize(width: 760, height: 600))
+            w.minSize = NSSize(width: 480, height: 320)
+        }
         if name == "onboarding" {
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden

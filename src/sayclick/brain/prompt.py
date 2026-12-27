@@ -104,7 +104,7 @@ label X Y "text"                          (a short tag)
 erase @id | clear                         (remove a named drawing, or all)
 answer "text"                             (a written answer card: full detail, \\n for new lines, ## headings, 1. steps, - lists)
 - Just before a step the user should see coming (sending, deleting, a hard-to-find control), box or arrow its target with a 1-3 word label, then act.
-- When the user asks a question instead of giving a task, write the answer in full with answer "...", then done.
+- When the user asks a question instead of giving a task, write the answer in full with answer "...", then done. For explanations, use one complete written response with the relevant details, examples or steps, and preserve line breaks. Do not substitute a brief acknowledgement or say line for the answer. If continuing an action workflow, report only necessary progress and keep acting.
 """
 
 _PROMPTS = {

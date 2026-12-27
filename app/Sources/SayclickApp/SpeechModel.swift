@@ -126,6 +126,24 @@ struct SpeechRecognitionSection: View {
                     Text($0.name + " (on this Mac)").tag($0.id)
                 }
             }
+            if state.speechModel.isEmpty && !state.voiceLocal {
+                Picker("Cloud speech provider", selection: $state.hostedSpeech) {
+                    ForEach(BrainLaunch.Voice.hostedChoices, id: \.spec) { option in
+                        Text(option.label).tag(option.spec)
+                    }
+                }
+                .disabled(state.current != nil || state.live || state.listening)
+                if let option = BrainLaunch.Voice.hostedChoices.first(where: { $0.spec == state.hostedSpeech }),
+                   let key = option.key, !state.savedKeyAccounts().contains(key) {
+                    Text("Save \(key) in Settings > Models before using push to talk.").font(T.callout).foregroundStyle(P.hold)
+                }
+            }
+            if let active = state.brainReportsSTT {
+                LabeledContent("Active speech model") { Text(active == "off" ? "Off" : active).font(T.mono).textSelection(.enabled) }
+                if active == "off" {
+                    Text("No active speech model. Select a cloud provider with a saved key or download a local speech model below.").font(T.callout).foregroundStyle(P.hold)
+                }
+            }
             Text(note).font(T.callout).foregroundStyle(P.ink2)
         }
         .onAppear { models.refresh() }
@@ -174,8 +192,9 @@ struct SpeechRecognitionSection: View {
     }
 
     var note: String {
-        state.speechModel.isEmpty
-            ? "Your voice goes to a cloud service. Download a model below (from Hugging Face) to transcribe on this Mac instead, with no key."
+        if state.voiceLocal { return "The local Whisper server is selected. Cloud speech is not used." }
+        return state.speechModel.isEmpty
+            ? "Cloud speech recognition is separate from the planner and Live model. Choose the provider explicitly, or download a local model below (from Hugging Face). Your voice is only sent to the selected, disclosed speech service."
             : "Used for the talk keys. Your voice stays on this Mac; the text of what you say still goes to your model. Live mode stays off while a model here is in use, because it streams your voice to its model."
     }
 }

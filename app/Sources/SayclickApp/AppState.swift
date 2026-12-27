@@ -353,6 +353,22 @@ final class AppState: ObservableObject {
             brainSettingsChanged()
         }
     }
+    @Published var hostedSpeech: String {
+        didSet {
+            guard hostedSpeech != oldValue else { return }
+            defaults.set(hostedSpeech, forKey: "hostedSpeech")
+            if live { endLive(notify: true) }
+            brainSettingsChanged()
+        }
+    }
+    @Published var grounderChoice: String {
+        didSet {
+            guard grounderChoice != oldValue else { return }
+            defaults.set(grounderChoice, forKey: "grounderChoice")
+            if live { endLive(notify: true) }
+            brainSettingsChanged()
+        }
+    }
     @Published var liveProvider: String { didSet { defaults.set(liveProvider, forKey: "liveProvider") } }
     /// One line about the brain: who runs it, or what went wrong, in plain words.
     @Published var brainNote: String?
@@ -514,6 +530,8 @@ final class AppState: ObservableObject {
         privateApp = d.string(forKey: "privateApp") ?? ""
         consent = Disclosure.Consent()
         speechModel = LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? ""
+        hostedSpeech = BrainLaunch.Voice.validHosted(d.string(forKey: "hostedSpeech"))
+        grounderChoice = BrainLaunch.Grounding.validated(d.string(forKey: "grounderChoice"))
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
@@ -557,7 +575,18 @@ final class AppState: ObservableObject {
     /// The voice is set to stay on this Mac: the Whisper server or a speech
     /// model downloaded in Settings > Voice. Live, which streams the mic, stays off.
     var voiceKeptLocal: Bool { voiceLocal || !speechModel.isEmpty }
-    var brainArguments: [String] { BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel).serveArguments }
+    var brainArguments: [String] {
+        var args = BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel, hosted: hostedSpeech).serveArguments
+        if let spec = BrainLaunch.Grounding.spec(grounderChoice) { args += ["--grounder", spec] }
+        return args
+    }
+    var configuredSpeechSpec: String? {
+        guard !voiceKeptLocal else { return nil }
+        let picked = BrainLaunch.Voice.validHosted(hostedSpeech)
+        if !picked.isEmpty { return picked }
+        return Disclosure.sttSpec(env: ProcessInfo.processInfo.environment, configText: brainConfigText)
+    }
+    @Published var brainReportsSTT: String?
 
     /// What the connected brain says about its speech-to-text
     /// (`session.created.voice_local`); nil before it says so or for an older brain.
@@ -590,7 +619,7 @@ final class AppState: ObservableObject {
         Disclosure.recipients(provider: provider, model: model, liveProvider: includeLive ? LiveProviders.forApp(liveProvider) : nil,
                               openAIKey: KeychainStore.has(account: "OPENAI_API_KEY"), localBaseURL: localBaseURL,
                               voiceLocal: voiceStaysLocal, decider: deciderSpec, grounder: grounderSpec,
-                              brainSpecs: brainReportsSpecs,
+                              brainSpecs: brainReportsSpecs + [configuredSpeechSpec].compactMap { $0 },
                               baseURL: { self.brainBaseURL(vendor: $0) })
     }
 
@@ -607,7 +636,8 @@ final class AppState: ObservableObject {
     }
 
     var configuredGrounderSpec: String {
-        Disclosure.grounderSpec(env: ProcessInfo.processInfo.environment, configText: brainConfigText)
+        BrainLaunch.Grounding.spec(grounderChoice)
+            ?? Disclosure.grounderSpec(env: ProcessInfo.processInfo.environment, configText: brainConfigText)
     }
 
     /// The safety checker: what the connected brain reported, else what the
@@ -701,7 +731,8 @@ final class AppState: ObservableObject {
     var keyAccountsForBrain: [String] {
         BrainLaunch.brainKeyAccounts(provider: provider, liveProvider: LiveProviders.forApp(liveProvider),
                                      grounder: configuredGrounderSpec,
-                                     decider: Disclosure.deciderSpec(env: ProcessInfo.processInfo.environment, configText: brainConfigText))
+                                     decider: Disclosure.deciderSpec(env: ProcessInfo.processInfo.environment, configText: brainConfigText),
+                                     speech: configuredSpeechSpec)
     }
 
     /// What to say when the app uses a brain it did not start.
@@ -765,6 +796,7 @@ final class AppState: ObservableObject {
         brainReportsSpecs = []
         brainReportsDecider = nil
         brainReportsGrounder = nil
+        brainReportsSTT = nil
         // Nothing is captured or sent before the user accepted the disclosure.
         // The first look is the one exception: it captures nothing, its brain
         // runs the Demo model with no keys on this Mac (OnboardingFlow.firstLookAllowed).
@@ -975,6 +1007,7 @@ final class AppState: ObservableObject {
             self.brainReportsVoiceLocal = created.voice_local
             self.brainReportsDecider = created.decider
             self.brainReportsGrounder = created.grounder
+            self.brainReportsSTT = created.stt
             // An older brain reports its planner and checker but not `stt`:
             // its speech-to-text is named as unknown unless the voice stays here.
             let reportsJobs = created.provider != nil || created.decider != nil
@@ -1033,10 +1066,11 @@ final class AppState: ObservableObject {
                 self.notify(CompanionNotice(short: "Live unavailable", full: error), state: .error)
             }
         }
-        s.events.say = { [weak self] text in
-            self?.demoSaid = text
-            if self?.live == true { self?.liveWrittenAnswer = true }
-            self?.showAnswer(text)
+        s.events.say = { [weak self, weak s] text in
+            guard let self, let s, self.session === s else { return }
+            self.demoSaid = text
+            if self.live { self.liveWrittenAnswer = true }
+            self.showAnswer(text)
         }
         s.events.liveTranscript = { [weak self, weak s] t in
             guard let self, let s, self.session === s else { return }
@@ -1084,6 +1118,7 @@ final class AppState: ObservableObject {
             notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
             return  // the draft stays, so the request can be sent again once it is fixed
         }
+        if !replay { appendConversation(role: "You", text: t) }
         if let session, status == .connected, disclosureAccepted {
             session.sendText(t, replay: replay)  // also resumes input after a stop
         } else {

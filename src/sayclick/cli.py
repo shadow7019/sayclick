@@ -91,6 +91,7 @@ def _config_from_args(args) -> Config:
     overrides = {
         "provider": getattr(args, "provider", None),
         "decider": getattr(args, "decider", None),
+        "grounder": getattr(args, "grounder", None),
         "max_turns": getattr(args, "max_turns", None),
         "fps": getattr(args, "fps", None),
         "display": getattr(args, "display", None),
@@ -1589,7 +1590,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="listen for v1 app sessions")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
-    for key in ("provider", "decider", "stt", "config"):
+    for key in ("provider", "decider", "stt", "grounder", "config"):
         serve.add_argument("--" + key)
     serve.add_argument(
         "--app-provider",
@@ -1606,6 +1607,10 @@ def build_parser() -> argparse.ArgumentParser:
         "SAYCLICK_DECIDER / SAYCLICK_STT or --decider / --stt), never just because its key is set",
     )
     serve.set_defaults(func=cmd_serve)
+    vision = sub.add_parser("vision-check", help="check model grounding with two generated images (no screen capture or actions)")
+    vision.add_argument("--provider", help="exact vendor:model to test; default is the configured planner")
+    vision.add_argument("--config", help="TOML config path")
+    vision.set_defaults(func=cmd_vision_check)
     speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
     speech.add_argument("action", choices=["install", "status", "remove"])
     speech.add_argument(
@@ -1745,6 +1750,7 @@ def serve_notes(cfg: Config) -> list[str]:
         cfg.decider = "local"
     if (
         not _vendor_has_key(cfg, cfg.stt)
+        and "stt" not in cfg.named
         and _key_vendor(cfg.provider) == "deepseek"
         and _vendor_has_key(cfg, cfg.provider)
     ):
@@ -1916,6 +1922,29 @@ def cmd_serve(args):
         raise
     except KeyboardInterrupt:
         return 0
+
+
+def cmd_vision_check(args):
+    from .live.resolve import ProviderGrounder
+    from .redact import error_text
+    from .vision_check import probe
+
+    cfg = _config_from_args(args)
+    vendor, _ = split_spec(cfg.provider)
+    if vendor in {"fake", "chatgpt", "codex"}:
+        print("Vision check requires a real image-capable model API or local vision server.", flush=True)
+        return 2
+    try:
+        grounder = ProviderGrounder(cfg.provider, cfg)
+        correct, total, elapsed = asyncio.run(probe(grounder))
+    except Exception as exc:
+        # No request text or screen data exists in this probe. Scrub vendor errors.
+        print(f"Vision check failed: {error_text(exc, limit=220)}", flush=True)
+        return 1
+    print(f"Vision targets: {correct}/{total} correct in {elapsed:.1f}s. "
+          + ("Synthetic check passed; real desktop performance is not guaranteed."
+             if correct == total else "Model grounding was not reliable in this check."), flush=True)
+    return 0 if correct == total else 1
 
 
 def cmd_speech_model(args):
