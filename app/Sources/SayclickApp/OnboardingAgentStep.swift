@@ -12,10 +12,9 @@ enum KeyCheckPhase: Equatable {
 /// ChatGPT"), then Configure manually (a key into the login Keychain,
 /// checked before it is saved, or Ollama on this Mac), then the Demo model.
 extension OnboardingView {
-    static let manualProviders: [(value: String, title: String)] = [
-        ("OpenAI", "OpenAI"), ("Anthropic", "Anthropic"), ("Gemini", "Gemini"),
-        ("OpenRouter", "OpenRouter"), ("DeepSeek", "DeepSeek"), ("Local", "Ollama"),
-    ]
+    static let manualProviders: [(value: String, title: String)] = BrainLaunch.providers
+        .filter { $0.keyAccount != nil || $0.name == "Local" }
+        .map { ($0.name, $0.name == "Local" ? "Ollama" : $0.name) }
 
     var chosen: BrainLaunch.Provider { BrainLaunch.provider(named: state.provider) }
     var hasKey: Bool { chosen.keyAccount.map { state.keyIsSaved($0) } ?? true }
@@ -221,8 +220,16 @@ extension OnboardingView {
                        value: showManual ? "Open" : "Closed")
             if showManual {
                 VStack(alignment: .leading, spacing: 10) {
-                    OBSegments(label: "Provider", options: Self.manualProviders,
-                               selection: Binding(get: { state.provider }, set: { pick($0) }))
+                    Picker("Provider", selection: Binding(get: {
+                        Self.manualProviders.contains(where: { $0.value == state.provider }) ? state.provider : ""
+                    }, set: { pick($0) })) {
+                        Text("Choose a provider").tag("").disabled(true)
+                        ForEach(Self.manualProviders, id: \.value) { option in
+                            Text(option.title).tag(option.value)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .obControl("Provider", hint: "Choose an API provider or Ollama on this Mac")
                     if Self.manualProviders.contains(where: { $0.value == state.provider }) {
                         if state.provider == "Local" {
                             Text(BrainLaunch.localPullHint(model: state.model))

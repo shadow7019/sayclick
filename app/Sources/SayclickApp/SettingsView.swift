@@ -261,6 +261,10 @@ struct SettingsView: View {
                 LabeledContent("Safety checker") {
                     Text(state.deciderSpec ?? "Brain default").font(T.mono).textSelection(.enabled)
                 }
+                if state.deciderSpec == "local" {
+                    Label("Offline safety checks only. Visual decisions require a vision model.", systemImage: "eye.slash")
+                        .font(T.callout).foregroundStyle(P.ink2)
+                }
                 Text("Choose a separate vision grounder for Live, or use the brain configuration. The safety checker is independent. A saved key alone does not establish model vision capability.")
                     .font(T.callout).foregroundStyle(P.ink2)
                 if let error = state.liveDetail, !state.live {

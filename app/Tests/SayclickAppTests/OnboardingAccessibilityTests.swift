@@ -81,7 +81,7 @@ let expectedLabels: [OnboardingStep: [String]] = [
              "Configure manually", "Just looking? Use the Demo model", "Skip", "Continue"],
     .share: ["Step 1 of 3: Agent, what is sent", "What is sent, and to whom", "Sayclick sends your screen",
              "Share: Whole screen", "Share: Private mode: one app", "Back", "I understand"],
-    .permissions: ["Step 2 of 3: Permissions", "Let Sayclick see, hear and act", "Accessibility: ", "Screen Recording: ",
+    .permissions: ["Step 2 of 3: Permissions", "Let Sayclick see, hear and act", "\(ControlPermission.name()): ", "Screen Recording: ",
                    "Microphone: ", "Back", "Continue"],
     .voice: ["Step 3 of 3: Voice", "Talk to it", "to talk, in any app", "Speech to text", "Download Parakeet v3",
              "Cloud speech to text", "Also speak replies", "Reply voice: On this Mac", "Reply voice: OpenAI",
@@ -94,6 +94,7 @@ let expectedLabels: [OnboardingStep: [String]] = [
 @MainActor
 @Test func everyOnboardingScreenGivesVoiceOverLabelsAndHints() async {
     let state = onboardingState()
+    state.handsFree = false  // exercise the confirmation policy explicitly
     for step in OnboardingStep.allCases {
         let entries = await spoken(step, state)
         let labels = entries.map(\.label)
@@ -143,4 +144,13 @@ let expectedLabels: [OnboardingStep: [String]] = [
     labels = await spoken(.agent, state).map(\.label)
     #expect(labels.contains("Add Anthropic key"))
     #expect(!labels.contains { $0.hasPrefix("Use Claude") })
+}
+
+@MainActor
+@Test func onboardingDisclosesHandsFreePolicy() async {
+    let state = onboardingState()
+    state.handsFree = true
+    let entries = await spoken(.practice, state)
+    #expect(entries.contains { $0.label.contains("Deny rules still block") })
+    #expect(!entries.contains { $0.label.contains("asks first") })
 }

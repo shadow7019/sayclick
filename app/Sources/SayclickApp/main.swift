@@ -458,6 +458,7 @@ enum AppWindows {
         if name == "answer" {
             w.setContentSize(NSSize(width: 760, height: 600))
             w.minSize = NSSize(width: 480, height: 320)
+            w.setFrameAutosaveName("SayclickAnswerWindow")
         }
         if name == "onboarding" {
             w.titlebarAppearsTransparent = true

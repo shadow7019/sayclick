@@ -303,7 +303,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(text: state.answerIsProblem ? "What happened" : "Answer",
                           trailing: AnyView(Button("Dismiss") { state.answer = nil }.buttonStyle(LinkButton())))
-            Text(text).font(T.body).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Text(text).font(T.body).foregroundStyle(P.ink).lineLimit(6).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 Button("Copy") { state.copyAnswer() }.buttonStyle(SecondaryButton())
@@ -451,7 +451,7 @@ struct ExpandedAnswerView: View {
                         ForEach(state.conversation) { entry in
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(entry.role).font(.headline)
-                                Text(entry.text).textSelection(.enabled)
+                                Text(entry.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                             }
                             Divider()
                         }
@@ -459,7 +459,7 @@ struct ExpandedAnswerView: View {
                         if state.answerIsProblem {
                             Text("What happened").font(.headline)
                         }
-                        Text(state.answer ?? "No answer yet.").textSelection(.enabled)
+                        Text(state.answer ?? "No answer yet.").fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                             .accessibilityIdentifier("answer-full-text")
                     }
                 }
