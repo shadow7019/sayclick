@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SayClick • Route check</title>
+<style>
+*{box-sizing:border-box}body{font:18px system-ui;color:#112a42;background:#edf4f6;margin:0}
+main,dialog{width:min(92%,680px);padding:32px;margin:5vh auto;background:white;border:1px solid #c7d7df;border-radius:22px}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+strong{color:#006554}progress{width:100%;accent-color:#007764;margin:18px auto}
+h1{font-size:clamp(24px,4vw,36px);margin:8px 0 22px}
+section{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+button,select{font:inherit;padding:16px;border-radius:12px;border:1px solid #b0c6d6;color:inherit;background:#f6fafc;cursor:pointer}
+button:hover{border-color:#007764}button:focus-visible{outline:3px solid #e38929}
+button[aria-pressed=true],#next:enabled{background:#006554;color:white}
+button:disabled{opacity:.48;cursor:default}footer{margin-top:20px}
+small{display:block;color:#506477;margin-top:20px}dialog::backdrop{background:#112a4277}
+</style>
+<main>
+<header><strong>SayClick / Route check</strong><span id="count"></span></header>
+<progress max="38" value="0"></progress>
+<div id="page">
+<h1></h1><section aria-label="Choices"></section>
+<footer><output aria-live="polite"></output><button id="next" disabled>Next →</button></footer>
+</div>
+<small id="summary"></small>
+<details><summary>Test controls</summary>
+<label>Layout <select><option>Grid</option><option>List</option></select></label>
+<button id="ad">Show mock ad</button><button id="reset">Restart run</button>
+<div style="overflow:auto;max-height:85px"><p style="width:150%;height:140px;text-align:right">Horizontal marker</p>Vertical marker</div>
+</details>
+</main>
+<dialog><h2>Mock advertisement</h2><form method="dialog"><button>Close</button></form></dialog>
+<script>
+const $ = s => document.querySelector(s);
+const names = ['Cedar','Indigo','Maple','Amber'];
+const key = 'route-check-v1';
+let state = JSON.parse(sessionStorage.getItem(key) || 'null') || fresh();
+function fresh(){return {step:0,pick:null,clicks:0,wrong:0,repeats:0,start:Date.now()}}
+function render(){
+  const i = state.step, target = (i*3+1)%4;
+  sessionStorage.setItem(key, JSON.stringify(state));
+  $('#count').textContent = i===38?'Run complete':'Item '+(i+1)+' of 38';
+  $('progress').value=i;
+  $('#summary').textContent = i+' completed · '+state.clicks+' selections · '+state.wrong+' wrong · '+state.repeats+' duplicates · '+Math.round((Date.now()-state.start)/1000)+' s';
+  $('#page').hidden=i===38;
+  if(i===38)return;
+  $('h1').textContent='Select '+names[target];
+  $('section').replaceChildren();
+  for(let j=0;j<4;j++){
+    const index=(j+Math.floor(i/4))%4;
+    const b=document.createElement('button');
+    b.textContent=names[index];
+    b.setAttribute('aria-pressed',String(state.pick===index));
+    b.onclick=()=>{
+      if(state.step!==i)return;
+      state.clicks++;
+      if(state.pick===index)state.repeats++;
+      if(index!==target)state.wrong++;
+      state.pick=index;render();
+    };
+    $('section').append(b);
+  }
+  $('output').textContent=state.pick===null?'No selection':names[state.pick]+(state.pick===target?' selected ✓':' selected · Try again');
+  $('#next').disabled=state.pick!==target;
+  $('#next').onclick=()=>{
+    if(state.step!==i||state.pick!==target)return;
+    state.step++;state.pick=null;render();
+  };
+}
+$('#reset').onclick=()=>{state=fresh();render()};
+$('#ad').onclick=()=>$('dialog').showModal();
+$('select').onchange=e=>$('section').style.gridTemplateColumns=e.target.selectedIndex?'1fr':'1fr 1fr';
+render();
+</script>
+</html>

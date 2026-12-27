@@ -11,18 +11,30 @@ import Testing
     static let reply = "I typed hello"
 
     /// Renders `u` and returns (frames, sample rate, peak 0...1).
-    static func render(_ u: AVSpeechUtterance, to path: String?) async -> (frames: Int, rate: Double, peak: Float) {
+    @MainActor static func render(_ u: AVSpeechUtterance, to path: String?) async throws -> (frames: Int, rate: Double, peak: Float) {
         let synth = AVSpeechSynthesizer()
         var frames = 0, rate = 0.0
         var peak: Float = 0
         var file: AVAudioFile?
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            var finished = false
+        // Keep the synthesizer alive for asynchronous rendering. Some hosts
+        // never deliver a final buffer. A timeout must fail, not wedge SwiftPM.
+        defer { withExtendedLifetime(synth) {} }
+        let finished = FinishOnce()
+        let rendered = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+            DispatchQueue.global().asyncAfter(deadline: .now() + 12) {
+                finished.lock.lock()
+                defer { finished.lock.unlock() }
+                guard !finished.complete else { return }
+                finished.complete = true
+                done.resume(returning: false)
+            }
             synth.write(u) { buffer in
-                guard !finished else { return }
+                finished.lock.lock()
+                defer { finished.lock.unlock() }
+                guard !finished.complete else { return }
                 guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else {
-                    finished = true  // an empty buffer marks the end
-                    done.resume()
+                    finished.complete = true  // an empty buffer marks the end
+                    done.resume(returning: true)
                     return
                 }
                 frames += Int(pcm.frameLength)
@@ -41,17 +53,28 @@ import Testing
                 }
             }
         }
+        guard rendered else {
+            synth.stopSpeaking(at: .immediate)
+            throw RenderError.noFinalBufferWithinTwelveSeconds
+        }
         return (frames, rate, peak)
     }
 
-    @Test func onDeviceVoiceRendersTheReply() async throws {
+    private enum RenderError: Error { case noFinalBufferWithinTwelveSeconds }
+
+    private final class FinishOnce: @unchecked Sendable {
+        let lock = NSLock()
+        var complete = false
+    }
+
+    @MainActor @Test func onDeviceVoiceRendersTheReply() async throws {
         let speech = SystemSpeech()
         #expect(speech.utterance("   ") == nil)  // a blank line is never spoken
         let u = try #require(speech.utterance("  \(Self.reply)\n"))
         #expect(u.speechString == Self.reply)
         let out = ProcessInfo.processInfo.environment["SAYCLICK_REPLY_WAV"]
-        let r = await Self.render(u, to: out)
-        #expect(r.rate > 0)
+        let r = try await Self.render(u, to: out)
+        try #require(r.rate > 0)
         let seconds = Double(r.frames) / r.rate
         // Three words at normal speed: well under a second is silence or a
         // stub, several seconds a stuck voice.
