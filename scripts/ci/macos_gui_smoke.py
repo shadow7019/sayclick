@@ -184,11 +184,11 @@ def answer_test(session: Session) -> None:
     session.click("answer-copy")
     copied = subprocess.check_output(["pbpaste"], text=True, timeout=10)
     require(copied == ANSWER, "Copy did not preserve the full multiline answer")
-    # SwiftUI segmented controls can expose a label instead of a custom ID.
-    session.click('identifier == "answer-mode-conversation" OR label == "Conversation" OR name == "Conversation"', "-ios predicate string")
+    # Recorded Mac2 UI tree confirms both unique SwiftUI identifiers.
+    session.click("answer-mode-conversation")
     session.expect_text("GUI fixture question")
     session.expect_text("Second line is preserved.")
-    session.click('identifier == "answer-mode-latest" OR label == "Latest answer" OR name == "Latest answer"', "-ios predicate string")
+    session.click("answer-mode-latest")
     session.expect_text("Second line is preserved.")
     wait_for(lambda: "GUI fixture question" not in session.get("/source"), "latest answer without conversation")
 
