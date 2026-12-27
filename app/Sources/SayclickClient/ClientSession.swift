@@ -173,6 +173,22 @@ public final class ClientSession {
     public var microphoneOpen: (() -> Bool)?
     lazy var voice = VoicePlayer()
     var lastState: ClientState?
+    private var lastStateSent: Double?
+    var lastFocusPID: pid_t?
+    var lastFocusTime: Double?
+
+    func shouldReport(_ state: ClientState, now: Double, force: Bool) -> Bool {
+        if !force, state == lastState, let lastStateSent, now - lastStateSent < 2 { return false }
+        lastState = state
+        lastStateSent = now
+        return true
+    }
+
+    func focusForReport(pid: pid_t?, now: Double) -> (role: String, title: String, context: String)? {
+        guard let pid, pid == lastFocusPID, let lastFocusTime, now - lastFocusTime <= 1.5 else { return nil }
+        return lastFocus
+    }
+
     var lastFocus: (role: String, title: String, context: String)?
     var lastFocusAfter: String?  // the last command run when `lastFocus` was read
     var lastRanCmd: String?  // cmd_id of the last command this client finished
@@ -859,20 +875,26 @@ public final class ClientSession {
         // Each read carries the last command that had run when it started
         // (`after_cmd`): the brain discards a read that a later focus-moving
         // command may have made stale, however late the read arrives.
-        if AXPermission.trusted, !readingFocus {
+        let trusted = AXPermission.trusted
+        let now = clock.now()
+        if trusted, !readingFocus {
             readingFocus = true
             let app = AXSearch.app(target: config.targetApp, bound: capturer?.bound)
+            let focusPID = app?.processIdentifier
             let after = lastRanCmd
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let f = AXSearch.focus(of: app)
                 DispatchQueue.main.async {
+                    self?.lastFocusPID = focusPID
+                    self?.lastFocusTime = now
                     self?.lastFocus = f
                     self?.lastFocusAfter = after
                     self?.readingFocus = false
                 }
             }
         }
-        let focus = lastFocus
+        let expectedPID = config.targetApp == nil ? front?.processIdentifier : targetPID
+        let focus = trusted ? focusForReport(pid: expectedPID, now: now) : nil
         var s = ClientState(held: executor.held.names, frontmostApp: frontName, pointerX: p.x.rounded(), pointerY: p.y.rounded(),
                             axFocus: focus.map { ($0.role, $0.title) }, focusContext: focus?.context,
                             focusAfterCmd: lastFocusAfter)
@@ -885,11 +907,10 @@ public final class ClientSession {
             frontPID: front?.processIdentifier, keysPID: executor.targetPID(at: nil))
         s.frames_held = framesHeld?.why.rawValue
         s.frames_held_since = framesHeld?.since
-        // Only on change, and the pointer only coarsely, to keep traffic low.
+        // Refresh stationary state too. A stale AX read must expire before this heartbeat.
         var coarse = s
         coarse.pointer = .init(x: (p.x / 50).rounded() * 50, y: (p.y / 50).rounded() * 50)
-        guard coarse != lastState else { return }
-        lastState = coarse
+        guard shouldReport(coarse, now: now, force: force) else { return }
         var data = (try? JSONValue.from(s)) ?? [:]
         if case .object(var o) = data {
             o["drive_consent"] = .bool(config.driveConsent)

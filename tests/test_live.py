@@ -1796,3 +1796,48 @@ def test_continuous_live_transcripts_are_bounded():
             await session.close()
 
     asyncio.run(run())
+
+
+def test_idle_reader_remains_available_during_live_connect_and_close(monkeypatch):
+    async def run():
+        s, _ = local_session()
+        s.websocket_reader = True
+        opening, opened = asyncio.Event(), asyncio.Event()
+        closing, release = asyncio.Event(), asyncio.Event()
+        connected = asyncio.Event()
+
+        async def connect(*args):
+            opening.set()
+            await opened.wait()
+
+        async def close(*args):
+            closing.set()
+            await release.wait()
+
+        async def emit(kind, **data):
+            if kind == "live.state" and data["on"]:
+                connected.set()
+
+        async def state(name):
+            await s.receive(json.dumps({"type": "client.state", "data": {"frontmost_app": name}}))
+            assert s.state["frontmost_app"] == name
+
+        s.emit = emit
+        monkeypatch.setattr(FakeLiveBackend, "connect", connect)
+        monkeypatch.setattr(FakeLiveBackend, "close", close)
+        try:
+            async with asyncio.timeout(1):
+                await s.receive(json.dumps({"type": "live.start", "data": {}}))
+                await opening.wait()
+                await state("Connecting")
+                opened.set()
+                await connected.wait()
+                await s.receive(json.dumps({"type": "live.stop", "data": {}}))
+                await closing.wait()
+                await state("Closing")
+                assert s.live is None
+        finally:
+            release.set()
+            await s.close()
+
+    asyncio.run(run())

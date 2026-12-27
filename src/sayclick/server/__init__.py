@@ -132,7 +132,7 @@ class Hub:
         if ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
-        s = Session(self.cfg, ws, task_ids=self.task_ids)
+        s = Session(self.cfg, ws, task_ids=self.task_ids, websocket_reader=True)
         try:
             async with asyncio.timeout(10):
                 raw = await ws.recv()

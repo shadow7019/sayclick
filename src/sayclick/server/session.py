@@ -279,7 +279,9 @@ MAX_TALK_S = 120
 
 
 class Session:
-    def __init__(self, cfg, ws=None, task_ids=None):
+    def __init__(self, cfg, ws=None, task_ids=None, *, websocket_reader=False):
+        self.websocket_reader = websocket_reader
+        self._closing_live = set()
         self.ws = ws
         self.local = ws is None
         self.cfg = cfg
@@ -976,7 +978,7 @@ class Session:
                 provider, speak = d.get("provider"), d.get("speak") is True
                 if provider is not None and not isinstance(provider, str):
                     raise ValueError("invalid live provider")
-                if self.turn_busy():
+                if self.websocket_reader or self.turn_busy():
                     # The same reader must accept frames, Stop and command
                     # results while the provider handshake is in flight.
                     self._live_connect = asyncio.create_task(self._connect_live(provider, speak))
@@ -1631,6 +1633,28 @@ class Session:
             return False
         return self.owner or getattr(self.cfg, "drive_allowed", False) is True
 
+    def _defer_live_close(self, backend):
+        async def finish():
+            try:
+                async with asyncio.timeout(2):
+                    await backend.close()
+            except Exception as exc:
+                log(f"Live backend cleanup failed: {type(exc).__name__}")
+
+        task = asyncio.create_task(finish())
+        self._closing_live.add(task)
+        task.add_done_callback(self._closing_live.discard)
+
+    async def _drain_live_closes(self):
+        if self._closing_live:
+            await asyncio.gather(*self._closing_live, return_exceptions=True)
+
+    async def _close_live_agent(self, agent):
+        if self.websocket_reader:
+            await agent.close(defer_backend=self._defer_live_close)
+        else:
+            await agent.close()
+
     async def _connect_live(self, provider, speak):
         try:
             await self.live_start(provider, speak=speak)
@@ -1713,7 +1737,7 @@ class Session:
                 except asyncio.CancelledError:
                     with suppress(Exception):
                         async with asyncio.timeout(2):
-                            await agent.close()
+                            await self._close_live_agent(agent)
                     raise
                 break
             except Exception as exc:
@@ -1724,7 +1748,8 @@ class Session:
                 print(f"Live startup failed ({redact(candidate)}): {reason}", file=sys.stderr, flush=True)
                 if backend is not None:
                     with suppress(Exception):  # keep the original startup error
-                        await backend.close()
+                        async with asyncio.timeout(2):
+                            await backend.close()
                 if n + 1 < len(candidates):
                     continue
                 name = redact(spec)
@@ -1750,7 +1775,7 @@ class Session:
             return
         starts = self.live_starts
         try:
-            await agent.close()
+            await self._close_live_agent(agent)
         finally:
             # A replacement may have started while the old backend was closing,
             # and may even have stopped or been refused already (public #1374):
@@ -1934,6 +1959,7 @@ class Session:
             cleanup.callback(self.tasks.close)
             if self.capture:
                 cleanup.callback(self.capture.stop)
+            cleanup.push_async_callback(self._drain_live_closes)
             cleanup.push_async_callback(self.live_stop, notify=False)
             if self.warming and not self.warming.done():
                 self.warming.cancel()  # a half-started app-server is closed by shared_client

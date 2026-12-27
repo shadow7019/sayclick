@@ -392,7 +392,7 @@ class LiveAgent:
             asyncio.create_task(self._supervise("audio", self._audio)),
         ]
 
-    async def close(self) -> None:
+    async def close(self, *, defer_backend=None) -> None:
         self.closed = True
         self.playback_echo.clear()
         self.cancel_tools()
@@ -403,7 +403,12 @@ class LiveAgent:
         for t in others:
             t.cancel()
         await asyncio.gather(*others, return_exceptions=True)
-        await self.backend.close()
+        # Pumps and tool ownership are local. Only remote transport teardown
+        # may outlive this method, never local screen or audio forwarding.
+        if defer_backend is None:
+            await self.backend.close()
+        else:
+            defer_backend(self.backend)
 
     def cancel_tools(self) -> list[asyncio.Task]:
         """Cancel the running tool calls and return them, so a caller can wait

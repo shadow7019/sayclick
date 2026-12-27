@@ -646,20 +646,22 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             // alive, and only the pixels inside its own window rectangles,
             // whatever the capture filter returned. No window here: send nothing.
             guard let id = bound, boundAlive(id), let fields = maskFields(.app(id.pid)) else { return }
-            let image = Self.redacted(CIImage(cvPixelBuffer: pb), fields: fields + hiddenWindows(), width: width, height: height,
-                                      area: area)
-            guard let out = Self.maskedJPEG(image, windows: appWindows(id.pid),
-                                            width: width, height: height, area: area, quality: options.jpegQuality, context: ci)
-            else { return }
-            windows = out.windows
-            jpeg = out.jpeg
+            let masks = fields + hiddenWindows()
+            let rects = CaptureSource.maskRects(windows: appWindows(id.pid),
+                                                mapping: Mapping(shotW: width, shotH: height, display: area))
+            guard !rects.isEmpty else { return }
+            let image = Self.redacted(CIImage(cvPixelBuffer: pb), fields: masks, width: width, height: height, area: area)
+            windows = rects.count
+            jpeg = Self.jpeg(Self.masked(image, rects: rects, height: height), quality: options.jpegQuality, context: ci)
+                ?? Self.cpuJPEG(pb, visible: rects, fields: masks, area: area, quality: options.jpegQuality)
             // The process may have exited while encoding: drop the frame.
             guard boundAlive(id) else { return }
         } else {
             guard let fields = maskFields(.screen(front: Apps.frontmost?.processIdentifier)) else { return }
-            let image = Self.redacted(CIImage(cvPixelBuffer: pb), fields: fields + hiddenWindows(), width: width, height: height,
-                                      area: area)
+            let masks = fields + hiddenWindows()
+            let image = Self.redacted(CIImage(cvPixelBuffer: pb), fields: masks, width: width, height: height, area: area)
             jpeg = Self.jpeg(image, quality: options.jpegQuality, context: ci)
+                ?? Self.cpuJPEG(pb, visible: [[0, 0, width, height]], fields: masks, area: area, quality: options.jpegQuality)
         }
         guard let jpeg, !stopped else { return }
         send(jpeg, width: width, height: height, changed: changed, area: area, windows: windows, captured: captured)
@@ -699,20 +701,62 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         return (data, rects.count)
     }
 
-    /// Black out `fields` (Quartz global points) in a frame showing `area`,
-    /// rounded outward with a 2 px margin; fields off this frame are ignored.
-    static func redacted(_ img: CIImage, fields: [CGRect], width: Int, height: Int, area: DisplayGeometry) -> CIImage {
-        guard !fields.isEmpty, area.widthPt > 0, area.heightPt > 0 else { return img }
+    // Pixel-buffer rows start at the top. Both renderers use the same
+    // outward-rounded password and hidden-window bounds before compression.
+    private static func hiddenRects(_ fields: [CGRect], width: Int, height: Int, area: DisplayGeometry) -> [CGRect] {
         let sx = Double(width) / area.widthPt, sy = Double(height) / area.heightPt
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        return fields.compactMap { f in
+            guard [f.origin.x, f.origin.y, f.size.width, f.size.height].allSatisfy(\.isFinite),
+                  f.width > 0, f.height > 0 else { return nil }
+            let px = CGRect(x: (f.minX - area.x) * sx, y: (f.minY - area.y) * sy,
+                            width: f.width * sx, height: f.height * sy)
+            let r = px.insetBy(dx: -2, dy: -2).integral.intersection(bounds)
+            return r.isNull || r.isEmpty ? nil : r
+        }
+    }
+
+    static func redacted(_ img: CIImage, fields: [CGRect], width: Int, height: Int, area: DisplayGeometry) -> CIImage {
         var out = img
-        for f in fields where [f.origin.x, f.origin.y, f.size.width, f.size.height].allSatisfy(\.isFinite) && f.size.width > 0 && f.size.height > 0 {
-            let top = (Double(f.minY) - area.y) * sy
-            let px = CGRect(x: (Double(f.minX) - area.x) * sx, y: Double(height) - top - Double(f.height) * sy,
-                            width: Double(f.width) * sx, height: Double(f.height) * sy)  // CI is bottom-left
-            let r = px.insetBy(dx: -2, dy: -2).integral.intersection(img.extent)
-            if !r.isNull && !r.isEmpty { out = CIImage(color: .black).cropped(to: r).composited(over: out) }
+        for r in hiddenRects(fields, width: width, height: height, area: area) {
+            let ci = CGRect(x: r.minX, y: CGFloat(height) - r.maxY, width: r.width, height: r.height)
+            out = CIImage(color: .black).cropped(to: ci).composited(over: out)
         }
         return out
+    }
+
+    /// Core Image can fail even with software rendering. Start with black,
+    /// copy only allowed BGRA rows, then erase secrets on the private copy.
+    static func cpuJPEG(_ pb: CVPixelBuffer, visible: [[Int]], fields: [CGRect],
+                        area: DisplayGeometry, quality: Double) -> Data? {
+        let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+        let stride = CVPixelBufferGetBytesPerRow(pb)
+        guard !visible.isEmpty, area.widthPt > 0, area.heightPt > 0,
+              CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_32BGRA, stride >= 4 * w,
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue),
+              let dst = ctx.data else { return nil }
+        memset(dst, 0, h * ctx.bytesPerRow)
+        do {
+            guard CVPixelBufferLockBaseAddress(pb, .readOnly) == kCVReturnSuccess else { return nil }
+            defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+            guard let src = CVPixelBufferGetBaseAddress(pb) else { return nil }
+            for r in visible {
+                guard r.count == 4, r[0] >= 0, r[1] >= 0, r[2] > 0, r[3] > 0,
+                      r[2] <= w - r[0], r[3] <= h - r[1] else { return nil }
+                for y in r[1]..<(r[1] + r[3]) {
+                    memcpy(dst + y * ctx.bytesPerRow + r[0] * 4, src + y * stride + r[0] * 4, r[2] * 4)
+                }
+            }
+        }
+        for r in hiddenRects(fields, width: w, height: h, area: area) {
+            for y in Int(r.minY)..<Int(r.maxY) {
+                memset(dst + y * ctx.bytesPerRow + Int(r.minX) * 4, 0, Int(r.width) * 4)
+            }
+        }
+        guard let cg = ctx.makeImage() else { return nil }
+        return jpeg(cg, quality: quality)
     }
 
     /// Black frame with only `rects` (frame pixels, top-left origin) copied in.
