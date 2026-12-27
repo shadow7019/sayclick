@@ -249,14 +249,17 @@ class LocalDecider:
                 elif q.name == "needs_replan":
                     a.probability = 0.1
                 else:
-                    a.probability = 0.5
+                    a.probability = None
             elif q.kind == "choice":
                 opts = q.options or []
                 words = set(re.findall(r"\w+", text.lower()))
                 scores = [len(words & set(re.findall(r"\w+", o.lower()))) + 0.01 for o in opts]
                 total = sum(scores) or 1.0
                 a.probabilities = {o: s / total for o, s in zip(opts, scores)}
-                a.choice = max(a.probabilities, key=a.probabilities.get) if opts else None
+                if opts and not images and scores.count(max(scores)) == 1 and max(scores) > 0.01:
+                    a.choice = opts[scores.index(max(scores))]
+                else:
+                    a.probabilities = {}
             else:
                 a.score = risk_level(text, q.levels or 5)
             a.latency_ms = (time.perf_counter() - start) * 1000

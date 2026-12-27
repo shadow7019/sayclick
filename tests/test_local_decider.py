@@ -73,7 +73,7 @@ def test_addressed_to_agent_follows_imperative_words():
 def test_other_predicates_have_fixed_answers():
     replan = Question("needs_replan", "predicate", "Did the screen change?")
     other = Question("step_done", "predicate", "Is it done?")
-    assert [a.probability for a in decide(replan, other)] == [0.1, 0.5]
+    assert [a.probability for a in decide(replan, other)] == [0.1, None]
 
 
 def test_choice_prefers_the_option_sharing_most_words():
@@ -84,11 +84,10 @@ def test_choice_prefers_the_option_sharing_most_words():
     assert sum(a.probabilities.values()) == pytest.approx(1.0)
 
 
-def test_choice_with_no_overlap_picks_the_first_option():
+def test_choice_with_no_overlap_abstains():
     q = Question("target", "choice", "Which?", options=["alpha", "beta"])
     (a,) = decide(q, text="nothing in common")
-    assert a.choice == "alpha"
-    assert a.probabilities["alpha"] == pytest.approx(0.5)
+    assert a.choice is None and a.probabilities == {}
 
 
 def test_choice_without_options_has_no_answer():

@@ -76,7 +76,7 @@ from .stream_guard import StreamGuard
 _CONTINUATION = re.compile(
     r"\b(?:do not stop|don't stop|dont stop|never stop|keep (?:going|working|answering)|"
     r"until (?:i|the user) (?:say stop|tell you to stop|ask you to stop|stop)|"
-    r"(?:all|every|each|remaining) (?:of the )?(?:questions?|items?|steps?|pages?|entries?|tasks?))\b",
+    r"(?:all|every|each|remaining) (?:of the )?(?:\d+ )?(?:remaining )?(?:questions?|items?|steps?|pages?|entries?|tasks?))\b",
     re.I,
 )
 _ACKNOWLEDGMENT = re.compile(
@@ -832,7 +832,7 @@ class Brain:
         return Mapping.for_frame(frame).to_shot(gx, gy)
 
     async def _decide(self, questions, *, text: str, images=()) -> list | None:
-        if self.decider is None:
+        if self.decider is None or getattr(self.decider, "offline", False):
             return None
         t0 = time.perf_counter()
         try:
@@ -2992,7 +2992,9 @@ class Brain:
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
         blip_retried = False  # this turn was already planned again after a model blip
         completion_reviewed = False
+        offline = getattr(self.decider, "offline", False)
         acknowledgment_retried = False
+        empty_turns = 0
         while self.cfg.max_turns < 0 or turn < self.cfg.max_turns:
             if self.killswitch.stopped:
                 result.status = "stopped"
@@ -3011,6 +3013,7 @@ class Brain:
                 self.print(f"stopped: {result.error}")
                 break
             turn += 1
+            self.current_turn = turn
             early = None
             if (
                 self._turn_mutated
@@ -3020,6 +3023,7 @@ class Brain:
                 and not continuation_requested(self.task)
                 and self.cfg.early_done_threshold is not None
                 and self.decider is not None
+                and not getattr(self.decider, "offline", False)
                 and not self.cfg.dry_run
             ):
                 # Overlap: the planner starts on the same frame while step_done
@@ -3144,6 +3148,16 @@ class Brain:
                 result.status = "done"
                 result.summary = self._done_summary or " ".join(self.said[-2:]) or "answered"
                 break
+            if not n and not stopped and not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task):
+                empty_turns += 1
+                if empty_turns >= 3:
+                    result.status = "stuck"
+                    result.stuck_reason = "the planner returned three turns without a usable command"
+                    result.error = result.stuck_reason
+                    break
+                self.feedback.append("No usable command arrived. Inspect the current screen and choose a different safe step or report what is blocking progress.")
+            else:
+                empty_turns = 0
             if self._turn_mutated:
                 completion_reviewed = acknowledgment_retried = False
             if (
@@ -3209,7 +3223,8 @@ class Brain:
                 result.error = "model said done after typing the same text again (no turns left)"
                 break
             if (
-                not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
+                not self.cfg.guide and not self.cfg.dry_run
+                and (continuation_requested(self.task) or (offline and self._ran_action and self.cfg.verify_done))
                 and self._done_summary is not None and not completion_reviewed
                 and not self._refused_turn and (self.cfg.max_turns < 0 or turn < self.cfg.max_turns)
             ):
@@ -3218,21 +3233,24 @@ class Brain:
                 completion_reviewed = True
                 self._done_summary = None
                 self.feedback.append(
-                    "Review the entire original request on the fresh screen. Completing one item is not "
-                    "completion of a batch. If another requested item, question, or Next control remains, "
-                    "continue with it now. Only write done if the requested workflow has truly ended; "
-                    "if blocked, explain exactly why. Do not repeat an already completed action."
+                    "Inspect the NEWEST screenshot against the original task. Compare the actual selected "
+                    "label, value or destination with the intended one. A cursor or hover is not proof. "
+                    "If a different option is selected, correct it only if safe and authorized. Continue "
+                    "unfinished requested steps. Never repeat a completed action or advance beyond scope. "
+                    'Only if confirmed, write done "Verified: <specific visible result>". '
+                    "If uncertain, report the blocker without claiming verification."
                 )
                 await self._settle()
                 if self._after_repeat(changes0, result):
                     break
                 continue
             if (
-                not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
+                not self.cfg.guide and not self.cfg.dry_run
+                and (continuation_requested(self.task) or (offline and self._ran_action and self.cfg.verify_done))
                 and self._done_summary is not None and not completion_reviewed
             ):
                 result.status, result.summary = "unverified", self._done_summary
-                result.error = "The run reached its turn limit before checking whether the remaining items were complete."
+                result.error = "The run reached its turn limit before checking the result on screen."
                 break
             if self._done_summary is not None:
                 summary = self._done_summary
@@ -3254,6 +3272,21 @@ class Brain:
                         continue
                     result.status, result.summary = "unverified", summary
                     result.error = "model said done but its last action changed nothing on screen (no turns left)"
+                    break
+                if offline and self.cfg.verify_done and not self.cfg.dry_run:
+                    # A keyword score of 0.5 used to pass the 0.5 completion threshold.
+                    # A read-only reply needs no input evidence. For actual operations
+                    # require a separate planner observation and a changed frame.
+                    if self._ran_action:
+                        evidence = re.fullmatch(r"Verified:\s*(.+)", summary.strip(), re.I)
+                        if (not completion_reviewed or not evidence or not evidence[1].strip()
+                                or not self.provider.supports_images or self._app_check()
+                                or not self._moved_since_mutation(self._last_posted_client_t)):
+                            result.status, result.summary = "unverified", summary
+                            result.error = "Could not confirm the intended result on a changed screen. Check the selection before continuing."
+                            break
+                        summary = evidence[1].strip()
+                    result.status, result.summary = "done", summary
                     break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None
                 result.verified_p = p
