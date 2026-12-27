@@ -3005,6 +3005,12 @@ class Brain:
         completion_reviewed = False
         offline = getattr(self.decider, "offline", False)
         acknowledgment_retried = False
+        guard_batch = (
+            not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
+            and not re.search(r"\b(wait|monitor|watch|poll)\b", self.task, re.I)
+        )
+        last_changes = getattr(self.ring, "changes", None)
+        static_turns = 0
         idle_turns = 0
         empty_turns = 0
         while self.cfg.max_turns < 0 or turn < self.cfg.max_turns:
@@ -3024,6 +3030,25 @@ class Brain:
                 result.status, result.error = "error", f"the app stopped sending the screen: {why}"
                 self.print(f"stopped: {result.error}")
                 break
+            # Include delayed frames arriving between turns. A wait alone
+            # neither counts as an input nor erases earlier failed attempts.
+            if guard_batch and turn and last_changes is not None:
+                changes = self.ring.changes
+                if changes != last_changes:
+                    static_turns = 0
+                elif self._posted_this_turn and self._turn_mutated:
+                    static_turns += 1
+                    if static_turns >= 5:
+                        result.status = "stuck"
+                        result.stuck_reason = "five action turns without a visible screen change"
+                        result.error = result.stuck_reason
+                        break
+                    if static_turns == 2:
+                        self.feedback.append(
+                            "The screen has not changed after two action turns. Check the target "
+                            "before acting again. Avoid repeating completed steps."
+                        )
+                last_changes = changes
             turn += 1
             self.current_turn = turn
             early = None
@@ -3173,11 +3198,7 @@ class Brain:
                 self.feedback.append("No usable command arrived. Inspect the current screen and choose a different safe step or report what is blocking progress.")
             else:
                 empty_turns = 0
-            if (
-                not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
-                and not self._posted_this_turn and not stopped and not self._done_summary
-                and not re.search(r"\b(wait|monitor|watch|poll)\b", self.task, re.I)
-            ):
+            if guard_batch and not self._posted_this_turn and not stopped and not self._done_summary:
                 idle_turns += 1
                 if idle_turns >= 5:
                     result.status = "stuck"

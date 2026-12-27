@@ -1058,7 +1058,7 @@ final class AppState: ObservableObject {
         }
         s.events.liveState = { [weak self, weak s] l in
             guard let self, let s, self.session === s else { return }
-            self.liveDetail = l.error ?? l.provider.map { "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps" }
+            self.liveDetail = l.error ?? l.provider.map { "\($0.split(separator: ":").last ?? "") · nominal \(Int((l.fps ?? 1).rounded())) fps" }
             if !l.on { self.liveWrittenAnswer = false }
             if !l.on && self.live { self.endLive(notify: false) }
             if !l.on, let error = l.error, !error.isEmpty {
@@ -1425,7 +1425,7 @@ final class AppState: ObservableObject {
         live = true
         liveDetail = "Starting"
         if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider)) } else if status != .connecting { connect() }
-        overlay.model.set(state: .listening)
+        if session?.taskInProgress != true { overlay.model.set(state: .listening) }
     }
 
     func endLive(notify: Bool) {
@@ -1436,7 +1436,7 @@ final class AppState: ObservableObject {
         endAudioCapture()
         if notify { session?.stopLive() }
         overlay.model.setMicLevel(0)
-        overlay.model.set(state: .idle)
+        if session?.taskInProgress != true { overlay.model.set(state: .idle) }
     }
 
     /// Push to talk: hold ⌃Space. In Live mode the mic is already open.

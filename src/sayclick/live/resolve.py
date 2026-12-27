@@ -249,7 +249,7 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
         return None
     if ordinal is None:
         # Equal matches: what sits in an open menu, popover, sheet or dialog
-        # wins (it is on top; the one behind may be covered), then the higher.
+        # wins. Without a unique winner, leave resolution to other evidence.
         tied = [(s, c) for s, c in scored if s >= best - 0.05]
         layered = [(s, c) for s, c in tied if c.get("layer")]
         if layered:

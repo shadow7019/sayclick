@@ -65,7 +65,8 @@ async def centers(frame, normalized):
     if sys.platform != "darwin":
         return ""
     try:
-        return await asyncio.wait_for(asyncio.to_thread(_centers, frame, normalized), timeout=1.0)
+        async with asyncio.timeout(1.0):
+            return await asyncio.to_thread(_centers, frame, normalized)
     except Exception:
         # Unsupported OS, unavailable Vision service or bad frame. Keep visual planning.
         return ""

@@ -251,6 +251,8 @@ def test_openai_crops_keep_a_full_screen_in_context(limit, expected):
         session = Mock()
         session.ring.wait_for = AsyncMock(side_effect=frames)
         session.ring.newest.side_effect = frames
+        session.clock.now.return_value = 1.0
+        session.state = {}
         session.frame_hold.return_value = None  # no frame is held
         backend = OpenAIRealtimeBackend(api_key="k")
         backend.keep_images = limit
@@ -416,7 +418,7 @@ def test_provider_disconnect_releases_live_session_for_restart():
 
 @pytest.mark.parametrize("text", ["draft notes", "scroll down"])
 @pytest.mark.parametrize("disconnect", [False, True])
-def test_live_close_finishes_cancelled_delegate(monkeypatch, text, disconnect):
+def test_live_close_preserves_delegated_job_until_explicit_stop(monkeypatch, text, disconnect):
     from sayclick.providers.fake import FakeProvider
 
     monkeypatch.setattr("sayclick.server.session.get_provider", lambda *_: FakeProvider(script="wait 100\n"))
@@ -445,11 +447,16 @@ def test_live_close_finishes_cancelled_delegate(monkeypatch, text, disconnect):
                 await agent.loops[0]
             else:
                 await s.live_stop()
-            await asyncio.wait({s.job})
-            assert s.job.cancelled() and s.tasks.active() is None
+            await asyncio.sleep(0)
+            job = s.job
+            assert not job.done() and s.pending and states == ["active"]
+            await s.live_start()
+            assert s.job is job and s.turn_busy() and states == ["active"]
+            await s.stop()
+            assert job.cancelled() and s.tasks.active() is None
             assert states == ["active", "stopped"]
             assert s.current is None and not s.turn_busy() and not s.pending
-            assert s.status == "Listening"
+            assert s.status == "Paused"
         finally:
             await s.close()
 
@@ -672,7 +679,7 @@ def test_frame_pacing_fast_when_speaking_slow_when_idle():
         return idle, talking
 
     idle, talking = asyncio.run(run())
-    assert idle == 3.0 and talking == 1.0
+    assert idle == 1.5 and talking == 1.0
 
 
 def test_live_protocol_events_route_audio_and_stop():
@@ -1228,7 +1235,7 @@ def test_live_stop_tool_cancels_delegated_job_and_allows_followup():
                 first = await commands.get()
                 # A valid draw line while the delegated task holds the turn is refused as busy.
                 drawn = await s.live.tool_draw(["box 1 1 20 20"])
-                assert not drawn["ok"] and drawn["done"][0].startswith("busy"), drawn
+                assert not drawn["ok"] and not drawn["done"] and "planner owns" in drawn["error"], drawn
                 # Dispatch through Live so the stop call itself is in the set of active tools.
                 await s.live._on_event(LiveEvent("tool_call", call_id="stop", name="task", args={"op": "stop"}))
                 await asyncio.gather(*s.live.tasks, return_exceptions=True)
@@ -1670,9 +1677,7 @@ def test_live_direct_actions_do_not_initialize_the_planner(monkeypatch):
 def test_live_delegation_reports_needs_input_and_never_restarts_same_task():
     async def run():
         backend = FakeLiveBackend()
-        agent = LiveAgent.__new__(LiveAgent)
-        agent.backend = backend
-        agent.tasks = set()
+        agent = LiveAgent(Mock(), backend, None, None)
         job = asyncio.create_task(asyncio.sleep(0))
         task = {"task_id": 7, "state": "active"}
         d = {"task_id": 7, "state": "done", "outcome": "needs_input", "notes": ["Which Gmail account?"]}
@@ -1702,6 +1707,10 @@ def test_spoken_stop_also_stops_non_duplex_live_backend():
         assert agent.heard_stop
         s.stop.assert_awaited_once()
         await agent._on_event(LiveEvent("activity", active=True))
+        assert agent.heard_stop
+        await agent._on_event(LiveEvent("transcript_in", text=" ", final=True))
+        assert agent.heard_stop
+        await agent._on_event(LiveEvent("transcript_in", text="show the calendar", final=True))
         assert not agent.heard_stop
 
     asyncio.run(run())
@@ -1729,5 +1738,56 @@ def test_live_visual_verifier_does_not_call_offline_safety_decider():
             assert "secret" not in result["error"]
         finally:
             await s.close()
+
+    asyncio.run(run())
+
+
+def test_live_connect_does_not_block_planner_ack_or_survive_close(monkeypatch):
+    async def run():
+        s, _ = local_session()
+        started = asyncio.Event()
+
+        async def connect(*args):
+            started.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(FakeLiveBackend, "connect", connect)
+        closed = AsyncMock()
+        monkeypatch.setattr(FakeLiveBackend, "close", closed)
+        s.job = asyncio.create_task(asyncio.Event().wait())
+        try:
+            msg = json.dumps({"type": "live.start", "data": {}})
+            await s.receive(msg)
+            await started.wait()
+            await s.receive(msg)
+            s.cmd_id = "test"
+            ack = s.pending["test"] = asyncio.get_running_loop().create_future()
+            await s.receive(json.dumps({"type": "computer.command.results",
+                                        "data": {"results": [{"cmd_id": "test"}]}}))
+            assert ack.done()
+            await s.receive(json.dumps({"type": "live.stop", "data": {}}))
+            assert s.live is None and not s.job.done()
+            closed.assert_awaited_once()
+        finally:
+            await s.close()
+
+    asyncio.run(asyncio.wait_for(run(), 1))
+
+
+def test_continuous_live_transcripts_are_bounded():
+    from sayclick.live.agent import MAX_LIVE_TEXT_CHARS
+
+    async def run():
+        session, _ = local_session()
+        agent = LiveAgent(session, FakeLiveBackend(), None, None)
+        try:
+            for _ in range(1200):
+                await agent._on_event(LiveEvent("transcript_in", text="word " * 10))
+                await agent._on_event(LiveEvent("activity", active=False))
+            assert len(agent.user_text) == MAX_LIVE_TEXT_CHARS
+            assert len(agent.trace) <= 512 and agent.trace[-1]["vad"] == "end"
+            assert len(agent.metrics.speech_events) <= 512
+        finally:
+            await session.close()
 
     asyncio.run(run())

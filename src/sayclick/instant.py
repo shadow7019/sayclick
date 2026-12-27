@@ -281,6 +281,10 @@ def match(
     if verb in ("open", "launch") and rest:
         quoted = _quoted(rest)
         if quoted is not None:
+            # An exact quoted domain with a trailing dot is ambiguous. Do
+            # not reinterpret it as an application or silently trim the URL.
+            if quoted.endswith(".") and (instant_link(quoted[:-1]) or "").startswith("https://"):
+                return None
             if (quoted and len(quoted) <= MAX_LINK_CHARS and quoted.isprintable()
                     and not re.search(r"\b(?:tab|window)$", quoted, re.I)):
                 return Intent("open", text=quoted)

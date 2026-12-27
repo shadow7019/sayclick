@@ -185,3 +185,21 @@ def test_mcp_progress_excludes_command_text():
         session.planning = None
 
     with_session(body)
+
+
+def test_mcp_keeps_original_run_mode_after_mode_switch():
+    async def run():
+        session = Session(Config(provider="fake:demo", decider="local", grounder=""))
+        session.local = False
+        session.emit = AsyncMock()
+        session.plan = AsyncMock()
+        try:
+            task = await session.call("run_task", text="inspect", mode="dry-run")
+            await session.job
+            session.mode = "background"
+            for row in (task, await session.call("task_status", id=task["task_id"]), (await session.call("tasks"))[0]):
+                assert row["execution_mode"] == "dry-run" and row["scripted"] is True
+        finally:
+            await session.close()
+
+    asyncio.run(run())

@@ -91,3 +91,19 @@ def test_quota_message_omits_provider_payload():
     brain.provider = Planner(ProviderError("HTTP 429 quota exhausted private-detail", status=429))
     result = asyncio.run(brain.run("Click once"))
     assert "quota exhausted" in result.error and "private-detail" not in result.error
+
+
+def test_batch_stops_when_different_clicks_leave_screen_unchanged():
+    script = [f"click {100 * i} 100\n" for i in range(1, 8)]
+    brain, model, backend, _ = _live(script, max_turns=7)
+    result = asyncio.run(brain.run("Complete all 38 items"))
+    assert result.status == "stuck" and "visible screen change" in result.stuck_reason
+    assert len(model.calls) == _clicks(backend) == 5
+
+
+def test_changing_screen_allows_long_batch():
+    script = [f"click {100 * i} 100\n" for i in range(1, 8)]
+    brain, _, backend, _ = _live(script, max_turns=7)
+    _screen_moves_after_each_action(brain)
+    result = asyncio.run(brain.run("Complete all 38 items"))
+    assert result.status == "max_turns" and _clicks(backend) == 7

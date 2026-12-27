@@ -150,14 +150,17 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         decider: str | None = None,
     ) -> dict:
         """Start a task in `mode`, or in the app's current mode (Background by default; dry-run
-        without the app). Poll sayclick_task_status with task_id. Drive needs explicit app consent."""
+        without the app). Poll sayclick_task_status(id=task_id). Drive needs explicit app consent.
+        Check execution_mode and scripted. Dry-run and guide do not post input.
+        A scripted result does not verify the requested objective."""
         return await bridge.call("run_task", text=text, mode=mode, provider=provider, decider=decider)
 
     @m.tool()
     async def sayclick_task_status(id: int) -> dict:
         """Look up one task by the numeric task_id sayclick_run_task returned, as `id`: its state,
         notes and outcome ("needs_input" when it ended on a question for the user,
-        "completed", "stopped", or null while running). Treat the id as an opaque number. After a reconnect, a brain restart
+        "completed", "stopped", or null while running). Check execution_mode and scripted before reporting success.
+        A completed dry-run is only a simulation. Treat the id as an opaque number. After a reconnect, a brain restart
         or an upgrade an earlier id may be unknown; then its outcome is unavailable, so check
         what actually happened before submitting the task again. An unknown id never answers
         for another task."""

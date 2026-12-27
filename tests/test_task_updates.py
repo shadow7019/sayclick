@@ -17,7 +17,7 @@ def app_fields(mcp):
     (public #1164), task.updated does not."""
     if isinstance(mcp, list):
         return [app_fields(t) for t in mcp]
-    return {k: v for k, v in mcp.items() if k != "outcome"}
+    return {k: v for k, v in mcp.items() if k not in {"outcome", "execution_mode", "scripted", "progress"}}
 
 
 @asynccontextmanager
@@ -139,7 +139,7 @@ def test_live_status_reads_notes_only_for_the_last_eight_in_task_order():
             for i in range(12):
                 t = s.tasks.add(str(i))
                 s.tasks.note(str(i), t.id)
-            expected = app_fields(await s.call("tasks"))[-8:]
+            expected = (await s.call("tasks"))[-8:]
             with patch.object(s.tasks, "notes", wraps=s.tasks.notes) as notes:
                 assert await agent.tool_task() == {"ok": True, "tasks": expected}
                 assert notes.call_count == len(expected)

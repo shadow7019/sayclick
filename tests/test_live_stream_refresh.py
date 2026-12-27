@@ -69,3 +69,43 @@ def test_typed_request_reserves_planner_ownership():
     LiveAgent.external_request(agent)
     assert agent._recovery is not prior and agent._recovery.external
     assert agent._full_refresh_epoch == 1
+
+
+def test_hold_during_frame_decode_prevents_transmission(monkeypatch):
+    import threading
+    from unittest.mock import AsyncMock
+    from sayclick.live import agent as module
+    from test_live import local_session
+
+    async def run():
+        session, _ = local_session()
+        backend = NS(prefers_crops=False, send_frame=AsyncMock())
+        agent = LiveAgent(session, backend, None, None)
+        agent.frame_gap = lambda: 0
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        release = threading.Event()
+        original = module._prepare_frame
+
+        def slow_decode(*args):
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(2)
+            return original(*args)
+
+        monkeypatch.setattr(module, "_prepare_frame", slow_decode)
+        pump = asyncio.create_task(agent._frames())
+        try:
+            async with asyncio.timeout(1):
+                await started.wait()
+                session.frames_held = "private"
+                release.set()
+                while not agent.metrics.frames_skipped:
+                    await asyncio.sleep(0.001)
+            backend.send_frame.assert_not_awaited()
+        finally:
+            release.set()
+            pump.cancel()
+            await asyncio.gather(pump, return_exceptions=True)
+            await session.close()
+
+    asyncio.run(run())

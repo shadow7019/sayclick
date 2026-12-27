@@ -727,7 +727,7 @@ public struct ErrorEvent: Codable, Equatable, Sendable {
 }
 
 public enum Sayclick {
-    public static let version = "0.4.3"
+    public static let version = "0.4.4"
     public static let clientName = "Sayclick.app/0.4"
     /// Value put in kCGEventSourceUserData on every event Sayclick posts, so the
     /// listen-only tap can tell agent input from user input. Same as the Python core.

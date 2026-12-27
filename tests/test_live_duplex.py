@@ -561,10 +561,17 @@ def test_duplex_spoken_stop_stops_the_work_and_refuses_late_tool_calls():
             await _settle()
             assert ran == [] and s.emit_media.await_count == media  # nor is its voice played
             assert _results(sock)["late"]["ok"] is False and "said stop" in _results(sock)["late"]["error"]
-            # Once the user speaks again, tools run again.
+            # Activity alone cannot release the stop latch.
             _push(
                 sock,
                 {"event_type": "output.transcript.start", "transcript_id": "u3", "source": "user"},
+            )
+            await _settle()
+            assert agent.heard_stop
+            _push(
+                sock,
+                {"event_type": "output.transcript.delta", "transcript_id": "u3", "text": "press tab"},
+                {"event_type": "output.transcript.stop", "transcript_id": "u3"},
                 {"event_type": "function_call", "call_id": "c2", "name": "act", "arguments": {"lines": ["press tab"]}},
             )
             await asyncio.wait_for(started.wait(), 1)

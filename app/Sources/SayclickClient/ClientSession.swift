@@ -118,7 +118,7 @@ public final class ClientSession {
     public let config: SessionConfig
     /// Live voice playback, copied from `config` so turning spoken replies off
     /// in Settings silences the session that is already open.
-    public var speakLive: Bool { didSet { if oldValue, !speakLive { voice.flush() } } }
+    public var speakLive: Bool { didSet { if oldValue, !speakLive { voice.stop() } } }
     public var events = SessionEvents()
     public let clock = SessionClock()
     public let executor: Executor
@@ -128,6 +128,7 @@ public final class ClientSession {
     public private(set) var busy = false
     public private(set) var stopped = false
     private var planning = false
+    public var taskInProgress: Bool { planning || busy }
     private var takeoverPending = false
     var acceptsTakeover: Bool {
         config.interruptsOnInput && !takeoverPending && !stopped &&
@@ -315,6 +316,7 @@ public final class ClientSession {
 
     public func close() {
         stopped = true
+        voice.stop()
         connection.onEvent = nil
         connection.onOpen = nil
         connection.onClose = nil
@@ -637,7 +639,7 @@ public final class ClientSession {
 
     public func stopLive() {
         send(EventType.liveStop, [String: String]())
-        voice.flush()
+        voice.stop()
     }
 
     func answerAX(_ q: AXQuery) {
@@ -961,8 +963,10 @@ public final class ClientSession {
         case EventType.liveState:
             if let l = try? env.payload(LiveState.self) {
                 live = l.on ? l : nil
-                if !l.on { voice.flush() }
-                overlay?.model.set(state: l.on && config.sendsMicrophone ? .listening : .idle)
+                if !l.on { voice.stop() }
+                if !taskInProgress {
+                    overlay?.model.set(state: l.on && config.sendsMicrophone ? .listening : .idle)
+                }
                 if let e = l.error { overlay?.model.showError(e) }
                 events.liveState(l)
             }
@@ -974,7 +978,7 @@ public final class ClientSession {
         case EventType.liveActivity:
             if let a = try? env.payload(LiveActivity.self) {
                 if a.interrupted == true { voice.flush() }
-                if a.who == "user", a.active, !busy { overlay?.model.set(state: .listening) }
+                if a.who == "user", a.active, !taskInProgress { overlay?.model.set(state: .listening) }
                 events.liveActivity(a)
             }
         case EventType.clockReport:

@@ -24,6 +24,16 @@ import Testing
         s.handle(Envelope(type: EventType.liveState, ts: 0, data: ["on": .bool(on)]))
     }
 
+    @Test func togglingLivePreservesPlannerProgress() throws {
+        let s = session()
+        let model = try #require(s.overlay?.model)
+        label(s, "Working", detail: "Selecting item 4")
+        for on in [true, false] {
+            liveState(s, on)
+            #expect(model.state == .working && model.labelText == "Selecting item 4")
+        }
+    }
+
     @Test func restingLabelWithTheMicrophoneClosedShowsIdleNotListening() throws {
         let s = session()
         let model = try #require(s.overlay?.model)

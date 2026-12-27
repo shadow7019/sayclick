@@ -48,8 +48,12 @@ app/scripts/test.sh --filter 'MappingAndPlan|ControlPermission|PointerTolerance|
 |---|---|---|---|
 | P0 inaccurate targeting | Without accessible elements the vision planner estimated label positions | Supply bounded on-device Vision text centers from the same masked frame in planner coordinates, outside the run log | Native synthetic image and coordinate tests passed. Live Safari selected three correct labels. The contribution of OCR alone was not isolated. |
 | P0 stale geometry | The 1.5 second shortcut preceded display checks | Check geometry before age | Automated display switch and resize passed. Physical monitor changes untested. |
-| P0 stalled batch | Wait commands counted as usable even without an action. First-N wording missed the batch matcher | Prompt for a different approach after two idle turns and stop at five. Exempt explicit monitoring | Simulated wait loop and explicit wait passed. A successful input without visible progress can still evade this guard. |
+| P0 stalled batch | Wait commands counted as usable even without an action. First-N wording missed the batch matcher | Prompt for a different approach after two idle turns and stop at five. Exempt explicit monitoring | Simulated wait loop and explicit wait passed. See the follow-up below for inputs that leave the screen unchanged. |
 | P1 quota diagnostics | Provider body appended to actionable guidance | Omit raw quota payload | Regression passed. A live 429 stopped the original task after selecting item 3. After reinstall a separate planner request advanced once to item 4 without replaying the selection. MCP observation confirmed 3 completed, 3 selections, 0 wrong, 0 duplicate, 169 s including interruption. Uninterrupted 38-item autonomy remains open. |
 | P2 speech test timeout | Synthesizer finished with one frame instead of zero | Accept either sentinel and retain audio peak and length assertions | Focused Swift groups reported 63 core, 73 client and 22 app tests, no failures, one opt-in skip. This tests synthesis, not live microphone interruption. |
 
 Final focused Python run with SAYCLICK_TEST_VISION=1 added test_label_centers, test_server and test_inspect_never_aborts to the preceding command. 556 passed in 18.65 seconds. Signed build 6 was installed and verified. Desktop tests used SayClick MCP only.
+
+## Batch follow-up after build 6
+
+For batch tasks without explicit monitoring, warn the planner after two action turns without a screen change and stop before a sixth. A changed frame resets the count. Recording-backend tests stopped five distinct clicks on a static screen and allowed seven with changing frames. Unrelated animation can reset the count. Live Safari validation remains open.

@@ -157,6 +157,15 @@ class LiveRef:
     created: float
 
 
+class _RecentEvents(list):
+    """Keep JSON-compatible benchmark samples without retaining hours of speech."""
+
+    def append(self, item):
+        if len(self) >= 512:
+            del self[:128]
+        super().append(item)
+
+
 @dataclass
 class LiveMetrics:
     started_t: float = 0.0
@@ -167,13 +176,14 @@ class LiveMetrics:
     audio_backlog_peak_bytes: int = 0
     audio_overflows: int = 0
     echo_chunks: int = 0
-    tool_calls: list[dict] = field(default_factory=list)
+    total_tool_calls: int = 0
+    tool_calls: list[dict] = field(default_factory=_RecentEvents)
     usage: Usage = field(default_factory=Usage)
     decisions: int = 0
     decision_tokens: int = 0
     interrupts: int = 0
-    errors: list[str] = field(default_factory=list)
-    speech_events: list[tuple[float, bool]] = field(default_factory=list)
+    errors: list[str] = field(default_factory=_RecentEvents)
+    speech_events: list[tuple[float, bool]] = field(default_factory=_RecentEvents)
 
 
 def voiced(pcm: bytes, threshold: float = 0.01) -> bool:
@@ -186,6 +196,13 @@ def voiced(pcm: bytes, threshold: float = 0.01) -> bool:
     if not a:
         return False
     return math.sqrt(sum(x * x for x in a[::4]) / len(a[::4])) / 32768 > threshold
+
+
+def _prepare_frame(jpeg: bytes, prev: Image.Image | None):
+    """Decode and compare off the session loop, one frame at a time."""
+    with Image.open(BytesIO(jpeg)) as im:
+        img = im.convert("RGB")
+    return img, *diff_box(prev, img)
 
 
 def diff_box(
@@ -318,7 +335,7 @@ class LiveAgent:
         self.speak = speak
         self.last_voice_t = -1e9
         self.last_tool_t = -1e9
-        self.trace: list[dict[str, Any]] = []
+        self.trace: list[dict[str, Any]] = _RecentEvents()
         self.metrics = LiveMetrics()
         self.refs: dict[str, LiveRef] = {}
         self.next_ref = 0
@@ -490,6 +507,7 @@ class LiveAgent:
         crops of small changes for backends that bill each image separately."""
         ring = self.s.ring
         last_seq, last_sent, prev = 0, -1e9, None
+        sent_jpeg = None
         last_full, last_context, sent_epoch = -1e9, None, -1
         while True:
             f = await ring.wait_for(lambda f, after=last_seq: f.seq > after, timeout=5)
@@ -512,29 +530,36 @@ class LiveAgent:
             if not self._target_frame_usable(f):
                 self.metrics.frames_skipped += 1
                 continue
-            try:
-                with Image.open(BytesIO(f.jpeg)) as im:
-                    img = im.convert("RGB")
-            except Exception:
-                continue
             context = self._ref_context(f)
             epoch = self._full_refresh_epoch
             now = time.monotonic()
             # Rebase after app/display/hold changes, user input, or every
             # eight seconds during activity. Preserve detail on small UI changes.
             force_full = context != last_context or epoch != sent_epoch or now - last_full >= 8.0
-            frac, box = diff_box(prev, img)
+            if not force_full and f.jpeg == sent_jpeg:
+                self.metrics.frames_skipped += 1
+                continue
+            try:
+                img, frac, box = await asyncio.to_thread(_prepare_frame, f.jpeg, prev)
+            except (OSError, ValueError, Image.DecompressionBombError):
+                self.metrics.frames_skipped += 1
+                continue
             if box is None and not force_full:
                 self.metrics.frames_skipped += 1
                 continue
             send, note = f, ""
             if not force_full and box is not None and self.backend.prefers_crops and prev is not None and frac < self.crop_below:
-                send, note = self._crop(f, img, box)
-                self.metrics.crops_sent += 1
+                send, note = await asyncio.to_thread(self._crop, f, img, box)
+            # A hold, app switch or display remap can land during CPU work.
+            if not self._target_frame_usable(f) or context != self._ref_context(f) or epoch != self._full_refresh_epoch:
+                self.metrics.frames_skipped += 1
+                continue
             if await self.backend.send_frame(send, note):
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
-                prev = img
+                prev, sent_jpeg = img, f.jpeg
+                if note:
+                    self.metrics.crops_sent += 1
                 last_context, sent_epoch = context, epoch
                 if not note:
                     last_full = last_sent
@@ -619,7 +644,7 @@ class LiveAgent:
                 self._recovery.navigation.allow_multiple_tabs = multiple_tabs_requested(text)
                 self._full_refresh_epoch += 1
                 self._user_activity_seen = False
-            self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
+            self.user_text = ((self.user_text + ev.text) if not ev.final else ev.text)[:MAX_LIVE_TEXT_CHARS]
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[:MAX_LIVE_TEXT_CHARS], final=ev.final)
             if ev.final and ev.text.strip():
@@ -653,7 +678,8 @@ class LiveAgent:
                 self.user_text = ""
                 self.final_user_text = ""
                 self.last_final_text = self.last_say_text = ""
-                self.heard_stop = False
+                # VAD can fire for background noise. Only a new, nonempty
+                # final transcript may release a spoken stop.
                 if self.duplex:
                     await self._barge_in()
             await s.emit("live.activity", who="user", active=ev.active)
@@ -745,6 +771,7 @@ class LiveAgent:
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
         done = self.s.clock.now()
         self.last_tool_t = done
+        self.metrics.total_tool_calls += 1
         self.metrics.tool_calls.append(
             {"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": bool(result.get("ok", True))}
         )
@@ -1141,6 +1168,10 @@ class LiveAgent:
                 return {"ok": True, **d, "note": "this task was already delegated; inspect its outcome, do not restart it"}
             if recovery.navigation.did_navigate:
                 return {"ok": False, "error": "Navigation already ran directly. Continue using direct tools on the existing tab; do not delegate and reopen it."}
+            # Never queue a second planner behind an in-flight action or
+            # confirmation. Its original screen and authorization may expire.
+            if self.act_lock.locked():
+                return {"ok": False, "error": "busy: another action is running"}
             try:
                 # The live model wrote this text: never a user task for memory.
                 async with self.act_lock:
@@ -1187,7 +1218,9 @@ class LiveAgent:
 
     async def _watch_delegate(self, task_id: int, job: asyncio.Task | None) -> None:
         if job is not None:
-            await asyncio.gather(job, return_exceptions=True)
+            # The session owns the planner. Closing the voice channel only
+            # withdraws its subscription to the result.
+            await asyncio.wait({job})
         d = self.s.describe_mcp(self.s.tasks.get(task_id))
         note = (d.get("notes") or [""])[-1]
         outcome = d.get("outcome") or "not confirmed"
@@ -1211,7 +1244,7 @@ class LiveAgent:
             "audio_backlog_peak_ms": round(m.audio_backlog_peak_bytes / 48, 1),
             "audio_overflows": m.audio_overflows,
             "echo_chunks": m.echo_chunks,
-            "tool_calls": len(m.tool_calls),
+            "tool_calls": m.total_tool_calls,
             "tool_latency_ms": latency,
             "usage": json.loads(json.dumps(m.usage.__dict__)),
             "cost_usd": round(m.usage.cost(self.backend.model) + mins * PER_MINUTE.get(self.backend.model, 0.0), 5),

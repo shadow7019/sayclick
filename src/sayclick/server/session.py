@@ -348,6 +348,7 @@ class Session:
         # Live start attempts so far: a late stop of an older Live reports its
         # end only when no newer attempt came since (live_stop, public #1374).
         self.live_starts = 0
+        self._live_connect = None
         # Set from session.create: the app the client aims input at, if any.
         self.target_app = None
         # What the client's frames show: "screen" (the whole display, the
@@ -421,6 +422,7 @@ class Session:
         # the app with memory.set. Held in this session only, never written
         # here; it reaches only the planner prompt.
         self.memory = ""
+        self._execution = {}  # task id -> (mode, scripted), independent of later mode changes
         self.user_tasks = set()  # task ids the user started in the app (origin "user")
         self.routines = {}  # supplied by this client only, never read from another session
         self.displays = {}  # display id -> session.create display info (origin, size in points)
@@ -580,6 +582,9 @@ class Session:
         if not math.isfinite(ts) or ts < 0:
             raise ValueError("invalid timestamp")
         payload = msg[HEADER.size :]
+        if kind == 2 and self.live is None and self._live_connect is not None:
+            # Never route Live microphone packets to the dictation provider.
+            return
         if kind == 2 and self.live is not None:
             if len(payload) % 2:
                 raise ValueError("invalid PCM16")
@@ -966,10 +971,18 @@ class Session:
             case "draw.event":
                 self.draw_event(d)
             case "live.start":
-                # The client already has a live.state with the reason; keep the
-                # session open so it can retry. Direct callers (bench) still get it.
-                with suppress(LiveStartError):
-                    await self.live_start(d.get("provider"), speak=d.get("speak") is True)
+                if self._live_connect is not None or self.live is not None:
+                    return
+                provider, speak = d.get("provider"), d.get("speak") is True
+                if provider is not None and not isinstance(provider, str):
+                    raise ValueError("invalid live provider")
+                if self.turn_busy():
+                    # The same reader must accept frames, Stop and command
+                    # results while the provider handshake is in flight.
+                    self._live_connect = asyncio.create_task(self._connect_live(provider, speak))
+                else:
+                    with suppress(LiveStartError):
+                        await self.live_start(provider, speak=speak)
             case "live.stop":
                 await self.live_stop()
             case "ax.result":
@@ -1039,6 +1052,8 @@ class Session:
         not read the task as done. "completed", "stopped", and None while it
         is active or queued. state, notes and task_id are unchanged."""
         d = self.describe(t)
+        if t.id in self._execution:
+            d["execution_mode"], d["scripted"] = self._execution[t.id]
         if t.id == self.current and self.planning is not None:
             # Timing metadata only. Commands can contain private typed text.
             timings = getattr(self.planning, "timings", ())
@@ -1278,6 +1293,7 @@ class Session:
         self.current = t.id
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
+        self._execution[t.id] = (self.mode, bool(not routine and scripted(provider or self.cfg.provider)))
         self.job = asyncio.create_task(self.plan(b, t, routine))
         return self.describe(t)
 
@@ -1348,7 +1364,7 @@ class Session:
             return
 
     async def _cancelled_job(self, t):
-        # Closing Live can cancel a job through its delegate watcher.
+        # Clean up a planner cancelled outside the normal stop path.
         # Explicit Stop and session shutdown already finish it in stop().
         if self.stopping or self.job is not asyncio.current_task() or self.current != t.id:
             return
@@ -1421,9 +1437,9 @@ class Session:
                 if result.status == "timeout" or timed_out(result.error or ""):
                     message = with_hint(message, slow_local_hint(self.cfg, self.platform))
                 self.tasks.note(failure_note(result, message), t.id)
-                if getattr(result, "failed_model", ""):
+                if getattr(result, "failed_model", "") and result.commands:
                     self.tasks.note(
-                        f"Progress retained on screen ({result.commands} commands from completed turns). "
+                        f"Processed {result.commands} commands before the failure. Results may be partial. "
                         "Inspect the current screen before continuing; do not replay earlier actions.", t.id,
                     )
                 self.stopped.add(t.id)
@@ -1507,6 +1523,7 @@ class Session:
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
+        self._execution[t.id] = (self.mode, False)
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)
 
@@ -1614,6 +1631,19 @@ class Session:
             return False
         return self.owner or getattr(self.cfg, "drive_allowed", False) is True
 
+    async def _connect_live(self, provider, speak):
+        try:
+            await self.live_start(provider, speak=speak)
+        except (LiveStartError, ValueError):
+            pass  # live_start already reported the refusal to the client
+        except Exception as exc:
+            log(f"Live connection failed: {type(exc).__name__}")
+            with suppress(Exception):
+                await self.emit("live.state", on=False, provider="", error="Live connection failed. Retry Live.")
+        finally:
+            if self._live_connect is asyncio.current_task():
+                self._live_connect = None
+
     async def live_start(self, provider=None, speak=False):
         from ..live import LiveAgent, ProviderGrounder, Resolver, fallbacks, make_backend
         from ..live.verify import choose_verifier
@@ -1679,7 +1709,14 @@ class Session:
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak, visual_verifier=verifier)
                 resolver.context = agent._ref_context
                 resolver.usable = agent._target_frame_usable
-                await agent.start()
+                try:
+                    async with asyncio.timeout(30):
+                        await agent.start()
+                except asyncio.CancelledError:
+                    with suppress(Exception):
+                        async with asyncio.timeout(2):
+                            await agent.close()
+                    raise
                 break
             except Exception as exc:
                 # Say why (no key, a dead proxy) instead of a bare "cannot start".
@@ -1706,6 +1743,10 @@ class Session:
             await self.label("Listening")
 
     async def live_stop(self, notify=True, *, disconnected=False, reason=None):
+        connecting, self._live_connect = self._live_connect, None
+        if connecting is not None and connecting is not asyncio.current_task():
+            connecting.cancel()
+            await asyncio.gather(connecting, return_exceptions=True)
         agent, self.live = self.live, None
         if agent is None:
             return
@@ -1976,7 +2017,8 @@ class Session:
                         except ValueError as exc:
                             log(f"refused run_task: {exc}")
                             raise
-                return await self.start(**args, user=False)  # an MCP client, not the user
+                started = await self.start(**args, user=False)
+                return self.describe_mcp(self.tasks.get(started["task_id"]))
             case "act":
                 self.idle()
                 self.validate_mode(self.mode)
