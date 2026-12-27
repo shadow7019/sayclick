@@ -1331,6 +1331,13 @@ final class AppState: ObservableObject {
             showDisclosure()
             return
         }
+        // Live needs exactly the same screen, control and mic grants as a
+        // spoken request. Do not show Listening when capture is blocked.
+        if let problem = checkReadiness(for: .spoken) {
+            wantsLive = false
+            notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
+            return
+        }
         if listening { stopListening() }
         mic.deviceID = chosenMicrophone
         beginAudioCapture(requiresLive: true)

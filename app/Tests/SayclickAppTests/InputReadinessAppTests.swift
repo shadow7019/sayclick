@@ -107,3 +107,16 @@ private func readinessState(_ p: InputReadiness.Permissions, mic: CountingMic = 
     #expect(s.checkReadiness(for: .typed) == nil)
     #expect(recorded().count == 1)
 }
+
+
+@MainActor @Test func liveWithoutAccessibilityDoesNotStartTheMicrophone() {
+    let mic = CountingMic()
+    let (s, recorded) = readinessState(.init(screenRecording: true, accessibility: false, microphone: .allowed), mic: mic)
+    s.speechModel = ""
+    s.voiceLocal = false
+    s.setLive(true)
+    #expect(mic.starts == 0)
+    #expect(!s.live && !s.wantsLive)
+    #expect(s.answer?.contains("is off for Sayclick, so no screen is sent") == true)
+    #expect(recorded().last?.accessibility == false)
+}

@@ -124,6 +124,10 @@ class GeminiLiveBackend:
 
     async def events(self) -> AsyncIterator[LiveEvent]:
         s = self.session
+        # Audio transcription and modelTurn.text can describe the same reply.
+        # Prefer the audio transcript, retaining text as a fallback only.
+        fallback_text = ""
+        heard_transcript = False
         while True:
             try:
                 msg = await s.recv_message()
@@ -160,6 +164,8 @@ class GeminiLiveBackend:
                 # next reply with it. Display only: audio is left as it was.
                 interrupted = bool(sc.get("interrupted"))
                 if interrupted:
+                    fallback_text = ""
+                    heard_transcript = False
                     yield LiveEvent("interrupted")
                 turn = sc.get("modelTurn")
                 if isinstance(turn, dict):
@@ -169,12 +175,18 @@ class GeminiLiveBackend:
                         inline = part.get("inlineData")
                         if isinstance(inline, dict) and inline.get("data"):
                             yield LiveEvent("audio_out", audio=base64.b64decode(inline["data"]))
-                        if part.get("text") and not interrupted:
-                            yield LiveEvent("transcript_out", text=part["text"])
+                        if part.get("text") and not interrupted and not heard_transcript:
+                            fallback_text = (fallback_text + part["text"])[:12_000]
                 out = sc.get("outputTranscription")
                 if isinstance(out, dict) and out.get("text") and not interrupted:
+                    heard_transcript = True
+                    fallback_text = ""
                     yield LiveEvent("transcript_out", text=out["text"])
                 if sc.get("turnComplete") and sc.get("interactionStatus") != "IN_PROGRESS":
+                    if fallback_text and not heard_transcript:
+                        yield LiveEvent("transcript_out", text=fallback_text)
+                    fallback_text = ""
+                    heard_transcript = False
                     yield LiveEvent("turn_complete")
             meta = msg.get("usageMetadata")
             if isinstance(meta, dict):

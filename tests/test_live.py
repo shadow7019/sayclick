@@ -1597,3 +1597,23 @@ def test_live_full_answers_and_duplicate_final_messages():
         assert written == [answer.strip(), answer.strip()]
 
     asyncio.run(run())
+
+
+def test_gemini_prefers_one_transcript_source_with_text_fallback():
+    b = GeminiLiveBackend(api_key="k")
+    b.session = StubGeminiSession([
+        {"serverContent": {"modelTurn": {"parts": [{"text": "Okay, "}]}}},
+        {"serverContent": {"outputTranscription": {"text": "Okay, "}}},
+        {"serverContent": {"modelTurn": {"parts": [{"text": "understood."}]},
+                           "outputTranscription": {"text": "understood."}, "turnComplete": True}},
+        {"serverContent": {"modelTurn": {"parts": [{"text": "Text-only answer."}]}, "turnComplete": True}},
+    ])
+
+    async def run():
+        return [e async for e in b.events()]
+
+    events = asyncio.run(run())
+    assert [(e.kind, e.text) for e in events if e.kind in ("transcript_out", "turn_complete")] == [
+        ("transcript_out", "Okay, "), ("transcript_out", "understood."), ("turn_complete", ""),
+        ("transcript_out", "Text-only answer."), ("turn_complete", ""),
+    ]

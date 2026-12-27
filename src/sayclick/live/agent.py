@@ -27,6 +27,7 @@ from typing import Any
 from PIL import Image, ImageChops
 
 from .. import draw
+from ..audio.echo import PlaybackEcho
 from ..audio.utterance import is_stop
 from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
 from ..decide.base import Question
@@ -155,6 +156,7 @@ class LiveMetrics:
     audio_s: float = 0.0
     audio_backlog_peak_bytes: int = 0
     audio_overflows: int = 0
+    echo_chunks: int = 0
     tool_calls: list[dict] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
     decisions: int = 0
@@ -335,6 +337,7 @@ class LiveAgent:
         # cancel no tool calls: the agent does both when the user talks.
         self.duplex = getattr(backend, "full_duplex", False) is True
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
+        self.playback_echo = PlaybackEcho()
         self._barged: set[str] = set()  # call ids cancelled by a barge-in
         # Set by a spoken "stop" until the user speaks again: the agent's
         # voice is dropped and its tool calls (duplex ones come late) refused.
@@ -352,6 +355,7 @@ class LiveAgent:
 
     async def close(self) -> None:
         self.closed = True
+        self.playback_echo.clear()
         self.cancel_tools()
         # A provider disconnect initiates shutdown from the event loop task itself.
         others = [t for t in self.loops if t is not asyncio.current_task()]
@@ -414,6 +418,13 @@ class LiveAgent:
             self.metrics.audio_overflows += 1
             self._schedule_fault("Microphone connection fell behind; restart Live and repeat your instruction.")
             return
+        if self.speak:
+            try:
+                pcm, matched = self.playback_echo.filter(pcm, self.s.clock.now())
+                self.metrics.echo_chunks += int(matched)
+            except Exception:
+                # An optional audio enhancement must never stop microphone input.
+                self.playback_echo.clear()
         self.audio_q.put_nowait(pcm)
         self.audio_pending_bytes += len(pcm)
         self.metrics.audio_backlog_peak_bytes = max(self.metrics.audio_backlog_peak_bytes, self.audio_pending_bytes)
@@ -570,7 +581,12 @@ class LiveAgent:
         elif ev.kind == "audio_out":
             if self.speak and not self.heard_stop:
                 now = s.clock.now()
-                self.playing_until = max(now, self.playing_until) + len(ev.audio) / 2 / OUT_RATE
+                start = max(now, self.playing_until)
+                self.playing_until = start + len(ev.audio) / 2 / OUT_RATE
+                try:
+                    self.playback_echo.record(ev.audio, start)
+                except Exception:
+                    self.playback_echo.clear()
                 await s.emit_media(3, ev.audio)
         elif ev.kind == "activity":
             self.metrics.speech_events.append((s.clock.now(), ev.active))
@@ -593,6 +609,7 @@ class LiveAgent:
             # Discard the partial reply before either turn_complete or the next reply arrives.
             self.agent_text = ""
             self.playing_until = NOT_PLAYING
+            self.playback_echo.interrupted(s.clock.now())
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
@@ -620,6 +637,7 @@ class LiveAgent:
                 task.cancel()
         if s.clock.now() < self.playing_until + PLAYBACK_SLACK_S:
             self.playing_until = NOT_PLAYING
+            self.playback_echo.interrupted(s.clock.now())
             self.agent_text = ""
             self.metrics.interrupts += 1
             self.trace.append({"t": round(s.clock.now(), 3), "barge_in": True})
@@ -632,6 +650,7 @@ class LiveAgent:
         s = self.s
         self.heard_stop = True
         self.playing_until = NOT_PLAYING
+        self.playback_echo.interrupted(s.clock.now())
         self.agent_text = ""
         self.trace.append({"t": round(s.clock.now(), 3), "spoken_stop": True})
         await s.emit("live.activity", who="agent", active=False, interrupted=True)
@@ -966,6 +985,7 @@ class LiveAgent:
             "audio_s": round(m.audio_s, 1),
             "audio_backlog_peak_ms": round(m.audio_backlog_peak_bytes / 48, 1),
             "audio_overflows": m.audio_overflows,
+            "echo_chunks": m.echo_chunks,
             "tool_calls": len(m.tool_calls),
             "usage": json.loads(json.dumps(m.usage.__dict__)),
             "cost_usd": round(m.usage.cost(self.backend.model) + mins * PER_MINUTE.get(self.backend.model, 0.0), 5),
