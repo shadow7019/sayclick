@@ -27,7 +27,6 @@ jobs:
     env:
       SAYCLICK_KEYCHAIN_SERVICE: ai.sayclick.gui-tests
       SAYCLICK_SIGNING: adhoc
-      APPIUM_HOME: ${{ runner.temp }}/sayclick-appium-home
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -53,12 +52,14 @@ jobs:
         id: driver
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
+          export APPIUM_HOME="$RUNNER_TEMP/sayclick-appium-home"
           npm install --prefix "$RUNNER_TEMP/sayclick-appium" --no-audit --no-fund appium@3.1.2
           "$RUNNER_TEMP/sayclick-appium/node_modules/.bin/appium" driver install mac2@4.3.6
       - name: Exercise actual answer window and fixture with XCTest
         if: ${{ !cancelled() && steps.driver.outcome == 'success' }}
         shell: bash
         run: |
+          export APPIUM_HOME="$RUNNER_TEMP/sayclick-appium-home"
           mkdir -p gui-results/appium
           "$RUNNER_TEMP/sayclick-appium/node_modules/.bin/appium" --address 127.0.0.1 --port 4723 > gui-results/appium/server.log 2>&1 &
           server_pid=$!
