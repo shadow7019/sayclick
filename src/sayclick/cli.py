@@ -683,7 +683,7 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     if vendor == "off":
         # Not a problem to fix: typing works, and no audio goes anywhere.
         return (
-            "off (your model runs on this computer; pick a speech model here with --stt parakeet:v3 "
+            "off (no active speech model; pick a speech model here with --stt parakeet:v3 "
             "or Settings > Voice, or set stt to choose a hosted one)",
             None,
         )
@@ -1158,8 +1158,8 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
     if split_spec(cfg.stt)[0] == "off":
         # public #1220: refuse before recording anything.
         raise SystemExit(
-            f"speech-to-text: your model {cfg.provider} runs on this computer, so voice is not sent to a hosted "
-            "service. Pass --stt with a speech model on this computer (parakeet:v3) or the hosted one you want."
+            "speech-to-text: no active speech model. Pass --stt with a speech model on this computer "
+            "(parakeet:v3) or explicitly select a hosted one with its key. No speech audio was sent."
         )
     try:
         stt = make_stt(cfg.stt, cfg)

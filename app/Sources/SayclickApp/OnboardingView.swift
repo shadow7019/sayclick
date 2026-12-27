@@ -408,6 +408,10 @@ struct OnboardingView: View {
                 }
             }
         }
+        if !axGranted {
+            Button("Reveal Sayclick.app in Finder") { PermissionsModel.revealApplication() }
+                .buttonStyle(OBSecondaryButton())
+        }
         if grantedCount < 3 {
             Text("For working Live mode, enable all three permissions. In System Settings > Privacy & Security, turn on Sayclick (add Sayclick.app if it is missing). Return here to recheck. If macOS asks to quit and reopen, setup resumes here.")
                 .font(.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)

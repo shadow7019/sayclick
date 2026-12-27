@@ -127,12 +127,12 @@ struct SettingsView: View {
             Toggle(isOn: $state.confirmRisky) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ask before sending, deleting, paying or entering a password")
-                    Text("Hands-free keeps confirmations on. With both switches off, legacy checks still require approval for forced confirmations and quit or close shortcuts.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("For fewer prompts, turn off Hands-free and this switch. Protected actions, unreadable targets, and quit or close shortcuts still require approval.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             Toggle(isOn: $state.handsFree) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Hands-free: run routine actions automatically")
+                    Text("Hands-free: keep protection for risky actions")
                     Text("Routine allowed actions continue automatically. Risky actions, uncertain targets, payments and credentials still require your approval. Deny rules always block.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
@@ -364,9 +364,11 @@ struct SettingsView: View {
                     PermissionsModel.open("Privacy_ScreenCapture")
                 }
                 permissionRow(ControlPermission.name(), granted.accessibility) {
-                    _ = AXPermission.check(prompt: true)
                     PermissionsModel.open("Privacy_Accessibility")
                 }
+                Button("Reveal running Sayclick.app in Finder") { PermissionsModel.revealApplication() }
+                Text("If Sayclick is missing from Accessibility, click + in System Settings and select this exact app, then enable it. A different copy may have a different permission grant.")
+                    .font(T.callout).foregroundStyle(P.ink2)
                 Button("Recheck permissions") { permissionSnapshot = state.currentPermissions(); mic.refresh() }
                 if let note = ControlPermission.note() {
                     Text(note).font(T.callout).foregroundStyle(P.ink2)

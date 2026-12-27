@@ -1,9 +1,11 @@
+import AppKit
 import SayclickClient
 import SayclickCore
 import SwiftUI
 
-/// Menu-bar popover: ask, pick a mode, watch the steps. Width 360.
+/// Menu-bar command center: ask, select a mode, read answers and watch progress.
 struct PopoverView: View {
+    static let preferredWidth: CGFloat = 440
     @ObservedObject var state: AppState
     var openSettings: () -> Void = {}
     var openHistory: () -> Void = {}
@@ -59,7 +61,7 @@ struct PopoverView: View {
             Divider().overlay(P.hairline)
             footer.padding(.horizontal, 14).padding(.vertical, 9)
         }
-        .frame(width: 360)
+        .frame(width: Self.preferredWidth)
         .frame(maxHeight: maximumHeight)
         .fixedSize(horizontal: false, vertical: true)
         .background(P.surface.opacity(Theme.Accessibility.reduceTransparency ? 1 : 0))
@@ -161,7 +163,9 @@ struct PopoverView: View {
 
     var header: some View {
         HStack(spacing: 8) {
-            DropMark(size: 16)
+            Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                .resizable().interpolation(.high).frame(width: 30, height: 30)
+                .accessibilityHidden(true)
             Text("Sayclick").font(T.headline).foregroundStyle(P.ink)
             Spacer()
             HStack(spacing: 5) {
@@ -323,7 +327,7 @@ struct PopoverView: View {
                 SectionHeader(text: "Now")
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        Text(t.title).font(T.headline).foregroundStyle(P.ink).lineLimit(1)
+                        Text(t.title).font(T.headline).foregroundStyle(P.ink).lineLimit(2)
                         Spacer()
                         Text(elapsed(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
                         Button { state.stop() } label: {
@@ -360,7 +364,7 @@ struct PopoverView: View {
         HStack(spacing: 8) {
             StepGlyph(status: s.status, time: time).background(Circle().fill(P.surfaceSunken))
             Text(s.text).font(s.status == .active || s.status == .waiting ? T.headline : T.body)
-                .foregroundStyle(s.status == .todo ? P.ink3 : P.ink).lineLimit(1)
+                .foregroundStyle(s.status == .todo ? P.ink3 : P.ink).lineLimit(2)
             Spacer()
             if s.status == .waiting {
                 Text("waiting").font(T.mono).foregroundStyle(P.hold)  // a confirmation waits for an answer; there is no countdown
@@ -368,7 +372,7 @@ struct PopoverView: View {
                 Text(String(format: "%.1f s", s.totalMs / 1000)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
             }
         }
-        .frame(height: 24)
+        .frame(minHeight: 24)
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(s.status.rawValue), \(String(format: "%.1f", s.totalMs / 1000)) seconds")
     }

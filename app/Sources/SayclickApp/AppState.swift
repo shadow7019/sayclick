@@ -1746,6 +1746,12 @@ final class PermissionsModel: ObservableObject {
         AXIsProcessTrusted() && CGPreflightScreenCaptureAccess()
             && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     }
+    /// Reveal the exact running bundle, not a stale build with the same name.
+    /// The user can drag it into Accessibility or select it with the + button.
+    static func revealApplication() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+    }
+
     static func open(_ pane: String) {
         // macOS lists an app under a privacy setting only after the app has asked for it.
         switch pane {
@@ -1757,9 +1763,9 @@ final class PermissionsModel: ObservableObject {
         case "Privacy_ScreenCapture":
             if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
         case "Privacy_Accessibility":
-            if !AXIsProcessTrusted() {
-                _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-            }
+            // Prompt from the actual GUI process even when preflight reports a grant.
+            // A stale TCC entry or a differently signed copy can otherwise be confusing.
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         default: break
         }
         if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(u) }

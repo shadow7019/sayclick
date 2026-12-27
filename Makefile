@@ -2,7 +2,7 @@
 PY := .venv/bin/python
 CLI := $(PY) -m sayclick.cli
 
-.PHONY: app app-debug app-stable app-adhoc forget-signing brain-only open brain doctor demo dmg dmg-check test test-python test-swift clean help
+.PHONY: app app-debug app-stable app-adhoc install open-installed forget-signing brain-only open brain doctor demo dmg dmg-check test test-python test-swift clean help
 
 help:
 	@echo "make app         Python brain + Sayclick.app in one go (scripts/install.sh), signed with a"
@@ -10,6 +10,8 @@ help:
 	@echo "make app-debug   same, with a faster debug build of the app"
 	@echo "make app-adhoc   same as make app, ad-hoc signed (permissions drop on each rebuild)"
 	@echo "make forget-signing  delete the local signing identity make app created (its own keychain)"
+	@echo "make install     build and install the signed app in ~/Applications (stable permission path)"
+	@echo "make open-installed open ~/Applications/Sayclick.app"
 	@echo "make open        open app/build/Sayclick.app"
 	@echo "make doctor      check permissions, keys and models, with fixes in plain words"
 	@echo "make demo        safe dry run in the terminal with the scripted demo model (no key)"
@@ -47,6 +49,15 @@ forget-signing:
 
 brain-only:
 	scripts/install.sh --brain
+
+# Install at a consistent bundle path, without changing the bundle identifier.
+# Quit Sayclick before replacing it. Build failure leaves the installed copy alone.
+install: app
+	@mkdir -p "$(HOME)/Applications"
+	@/bin/sh scripts/install-mac-app.sh "$(HOME)/Applications" app/build/Sayclick.app
+
+open-installed:
+	open "$(HOME)/Applications/Sayclick.app"
 
 open:
 	open app/build/Sayclick.app

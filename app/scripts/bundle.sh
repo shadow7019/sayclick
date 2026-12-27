@@ -130,7 +130,17 @@ make_app() {
 }
 
 mkdir -p "$OUT"
-make_app "Sayclick" SayclickApp Resources/Sayclick-Info.plist Resources/Sayclick.entitlements Resources/AppIcon.icns
+# Generate the new icon at build time; keep the source icon script in Git.
+ICON_OUT="$OUT/generated-icon"
+mkdir -p "$ICON_OUT/AppIcon.iconset"
+swift scripts/draw-icon.swift "$ICON_OUT/source.png"
+for n in 16 32 128 256 512; do
+  sips -z "$n" "$n" "$ICON_OUT/source.png" --out "$ICON_OUT/AppIcon.iconset/icon_${n}x${n}.png" >/dev/null
+  double=$((n * 2))
+  sips -z "$double" "$double" "$ICON_OUT/source.png" --out "$ICON_OUT/AppIcon.iconset/icon_${n}x${n}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICON_OUT/AppIcon.iconset" -o "$ICON_OUT/AppIcon.icns"
+make_app "Sayclick" SayclickApp Resources/Sayclick-Info.plist Resources/Sayclick.entitlements "$ICON_OUT/AppIcon.icns"
 make_app "FixtureApp" FixtureApp Resources/FixtureApp-Info.plist Resources/FixtureApp.entitlements
 # Headless client next to the apps, same signature.
 cp "$BIN/sayclick-client" "$OUT/sayclick-client"

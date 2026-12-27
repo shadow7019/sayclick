@@ -71,6 +71,28 @@ from ..platforms import resolve_platform
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
+# Explicit batch/continuation requests must not be completed on a single item.
+_CONTINUATION = re.compile(
+    r"\b(?:do not stop|don't stop|dont stop|never stop|keep (?:going|working|answering)|"
+    r"until (?:i|the user) (?:say stop|tell you to stop|ask you to stop|stop)|"
+    r"(?:all|every|each|remaining) (?:of the )?(?:questions?|items?|steps?|pages?|entries?|tasks?))\b",
+    re.I,
+)
+_ACKNOWLEDGMENT = re.compile(
+    r"^(?:ok(?:ay)?|understood|got it|sure|certainly|alright|i (?:understand|will continue)|continuing)"
+    r"(?:[.! ,]+(?:ok(?:ay)?|understood|got it|sure|continuing))*[.! ,]*$",
+    re.I,
+)
+
+
+def continuation_requested(task: str) -> bool:
+    return bool(_CONTINUATION.search(task))
+
+
+def acknowledgment_only(text: str) -> bool:
+    return bool(_ACKNOWLEDGMENT.fullmatch(text.strip()))
+
+
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
 # How long a run or batch that ends on an error, a cancel or a closed
 # connection waits for the move back and release that let go of the mouse.
@@ -2840,7 +2862,7 @@ class Brain:
             return None
         answers = await self._decide(
             [dq.step_done()],
-            text=f"Task: {self.task}\nExpected effect: {summary}" + await self._app_state(frame),
+            text=f"Task: {self.task}\nExpected effect: the entire requested workflow is complete, not merely the last step. Planner claim: {summary}" + await self._app_state(frame),
             images=[frame],
         )
         if not answers or answers[0].probability is None:
@@ -2943,6 +2965,8 @@ class Brain:
         turn = 0
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
         blip_retried = False  # this turn was already planned again after a model blip
+        completion_reviewed = False
+        acknowledgment_retried = False
         while self.cfg.max_turns < 0 or turn < self.cfg.max_turns:
             if self.killswitch.stopped:
                 result.status = "stopped"
@@ -2967,6 +2991,7 @@ class Brain:
                 and not self._refused_turn  # let the planner act on the refusal before judging completion
                 and not self._stroke_capped  # a drawing cut at the stroke limit is not finished
                 and not self._retyped  # typing the same text again is not progress (public #1313)
+                and not continuation_requested(self.task)
                 and self.cfg.early_done_threshold is not None
                 and self.decider is not None
                 and not self.cfg.dry_run
@@ -3075,12 +3100,48 @@ class Brain:
                 result.status = "done"
                 result.summary = self._done_summary or " ".join(self.said[-2:]) or "answered"
                 break
+            if self._turn_mutated:
+                completion_reviewed = acknowledgment_retried = False
+            if (
+                not self.cfg.guide and not self._refused_turn and self._done_summary is None
+                and self._asked() and acknowledgment_only(self.said[-1]) and not acknowledgment_retried
+            ):
+                acknowledgment_retried = True
+                self.feedback.append("An acknowledgment is not a question or a completed task. Continue the requested work now; use say only for a real blocker or question.")
+                await self._settle()
+                continue
             if self._done_summary is None and self._asked():
                 # The model needs the user (the prompt says: use say). Another
                 # turn would only ask again on the same screen; the user
                 # answers with a new request.
                 result.status, result.summary = "asked", self.said[-1]
                 self._log("asked", turn=turn, said=self.said[-1])
+                break
+            if (
+                not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
+                and self._done_summary is not None and not completion_reviewed
+                and not self._refused_turn and (self.cfg.max_turns < 0 or turn < self.cfg.max_turns)
+            ):
+                # One fresh planner review after a completion claim. A new action
+                # resets the review, but repeated claims do not create an endless loop.
+                completion_reviewed = True
+                self._done_summary = None
+                self.feedback.append(
+                    "Review the entire original request on the fresh screen. Completing one item is not "
+                    "completion of a batch. If another requested item, question, or Next control remains, "
+                    "continue with it now. Only write done if the requested workflow has truly ended; "
+                    "if blocked, explain exactly why. Do not repeat an already completed action."
+                )
+                await self._settle()
+                if self._after_repeat(changes0, result):
+                    break
+                continue
+            if (
+                not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
+                and self._done_summary is not None and not completion_reviewed
+            ):
+                result.status, result.summary = "unverified", self._done_summary
+                result.error = "The run reached its turn limit before checking whether the remaining items were complete."
                 break
             if self._done_summary is not None and self._draw_only_done():
                 # The model only drew (box, circle) and said done: the task

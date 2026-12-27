@@ -224,7 +224,10 @@ def failure_message(result) -> str:
     if result.status == "error":
         model = getattr(result, "failed_model", "")
         if model:
-            text = f"Model call failed ({model})" + (f": {reason}" if reason else "")
+            if "content safety screening is temporarily unavailable" in reason.lower():
+                text = f"Model service unavailable ({model}): the provider’s safety screening is temporarily unavailable. Retry later or explicitly select another model in Settings. No automatic provider switch was made."
+            else:
+                text = f"Model call failed ({model})" + (f": {reason}" if reason else "")
         else:
             text = "Task failed" + (f": {reason}" if reason else "")
     elif result.status == "max_turns":
@@ -770,12 +773,15 @@ class Session:
                 fallback=True,
             )
         except SpeechOff:
-            # public #1220: a local planner sends no voice to a hosted service.
             await self.audio_error(
                 _fit("Pick a speech model in Settings > Voice.", "Voice is off. See Settings."),
-                "Your model runs on this computer, so push to talk does not send your voice to a hosted "
-                "speech service. Pick a speech model on this computer in Settings > Voice, or set stt to "
-                "choose one. Nothing was sent. You can still type.",
+                ("Your model runs on this computer, so push to talk does not send your voice to a hosted "
+                 "speech service. Pick a speech model on this computer in Settings > Voice, or set stt to "
+                 "choose one. Nothing was sent. You can still type.")
+                if egress.is_local("provider", self.cfg.provider, self.cfg)
+                else ("Push to talk has no active speech recognition model (it may be disabled or missing a key). "
+                      "Pick a speech model on this computer in Settings > Voice, or explicitly configure a hosted "
+                      "speech model and its key. No speech audio was sent. You can still type."),
                 fallback=True,
             )
         except AudioTooLong as exc:
