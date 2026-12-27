@@ -1617,3 +1617,91 @@ def test_gemini_prefers_one_transcript_source_with_text_fallback():
         ("transcript_out", "Okay, "), ("transcript_out", "understood."), ("turn_complete", ""),
         ("transcript_out", "Text-only answer."), ("turn_complete", ""),
     ]
+
+
+def test_live_check_uncertain_is_not_success_and_app_switch_invalidates_answer():
+    async def run():
+        s, _ = local_session()
+        decider = Mock()
+        decider.decide = AsyncMock(return_value=[Mock(probability=0.51)])
+        agent = LiveAgent(s, FakeLiveBackend(), None, decider)
+        try:
+            uncertain = await agent.tool_check("Did the action succeed?")
+            assert not uncertain["ok"] and uncertain["answer"] == "uncertain"
+
+            async def switch_app(*args, **kwargs):
+                s.state["frontmost_app"] = "another app"
+                return [Mock(probability=0.99)]
+
+            decider.decide.side_effect = switch_app
+            assert not (await agent.tool_check("Did the action succeed?"))["ok"]
+
+            async def change_screen(*args, **kwargs):
+                buf = BytesIO()
+                Image.new("RGB", (1280, 831), "white").save(buf, "JPEG")
+                s.ring.push(Frame(buf.getvalue(), 1280, 831, s.clock.now()))
+                return [Mock(probability=0.99)]
+
+            decider.decide.side_effect = change_screen
+            assert not (await agent.tool_check("Did the action succeed?"))["ok"]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_live_direct_actions_do_not_initialize_the_planner(monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise AssertionError("a direct Live action must not initialize the planner")
+
+    async def run():
+        s, _ = local_session()
+        try:
+            await s.live_start()
+            monkeypatch.setattr("sayclick.server.session.get_provider", unavailable)
+            result = await s.live.tool_act(["wait 1"])
+            assert result["ok"], result
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_live_delegation_reports_needs_input_and_never_restarts_same_task():
+    async def run():
+        backend = FakeLiveBackend()
+        agent = LiveAgent.__new__(LiveAgent)
+        agent.backend = backend
+        agent.tasks = set()
+        job = asyncio.create_task(asyncio.sleep(0))
+        task = {"task_id": 7, "state": "active"}
+        d = {"task_id": 7, "state": "done", "outcome": "needs_input", "notes": ["Which Gmail account?"]}
+        s = Mock()
+        s.start = AsyncMock(return_value=task)
+        s.job = job
+        s.describe_mcp.return_value = d
+        agent.s = s
+        first = await agent.tool_task("delegate", "Open Gmail")
+        assert first["outcome"] is None
+        await asyncio.gather(*agent.tasks)
+        repeated = await agent.tool_task("delegate", "Open Gmail")
+        assert repeated["outcome"] == "needs_input"
+        assert s.start.await_count == 1
+
+    asyncio.run(run())
+
+
+def test_spoken_stop_also_stops_non_duplex_live_backend():
+    async def run():
+        s, _ = local_session()
+        s.stop = AsyncMock()
+        s.emit = AsyncMock()
+        agent = LiveAgent(s, FakeLiveBackend(), None, None)
+        assert not agent.duplex
+        await agent._on_event(LiveEvent("transcript_in", text="stop", final=True))
+        assert agent.heard_stop
+        s.stop.assert_awaited_once()
+        await agent._on_event(LiveEvent("activity", active=True))
+        assert not agent.heard_stop
+
+    asyncio.run(run())

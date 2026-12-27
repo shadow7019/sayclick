@@ -100,3 +100,68 @@ def test_waiting_for_a_reply_does_not_extend_the_checked_batch():
     act.side_effect = acknowledge
     reply = asyncio.run(agent.tool_act(lines))
     assert reply["ok"] and len(reply["done"]) == act.await_count == ACT_LINE_LIMIT
+
+
+def test_failed_batch_reports_progress_and_refuses_replay_of_successful_prefix():
+    agent, act, _turns, resolve = recording_agent()
+    batch = ['type "hello"', 'click @"missing button"', "press enter"]
+    resolve.side_effect = lambda line: (None, "could not find button") if "missing" in line else (line, None)
+
+    async def run():
+        first = await agent.tool_act(batch)
+        assert not first["ok"] and first["completed_lines"] == 1
+        assert first["failed_line"] == 2 and first["remaining_lines"] == 1
+        assert act.await_count == 1
+        replay = await agent.tool_act(batch)
+        assert not replay["ok"] and replay["already_completed_lines"] == 1
+        assert act.await_count == 1
+        resolve.side_effect = lambda line: (line, None)
+        assert (await agent.tool_act(batch[1:]))["ok"]
+        assert act.await_count == 3
+
+    asyncio.run(run())
+
+
+def test_two_failed_target_lookups_then_block_until_new_user_turn():
+    agent, act, _turns, resolve = recording_agent()
+    resolve.side_effect = lambda line: (None, "not found")
+    agent.s.emit = AsyncMock()
+
+    async def run():
+        for _ in range(3):
+            assert not (await agent.tool_act(['click @"Gmail tab"']))["ok"]
+        assert resolve.await_count == 2
+        act.assert_not_awaited()
+        await agent._on_event(LiveEvent("activity", active=True))
+        resolve.side_effect = lambda line: (line, None)
+        assert (await agent.tool_act(['click @"Gmail tab"']))["ok"]
+
+    asyncio.run(run())
+
+
+def test_unknown_acknowledgement_is_not_retried():
+    agent, act, _turns, _resolve = recording_agent()
+    act.side_effect = TimeoutError("client did not acknowledge")
+
+    async def run():
+        first = await agent.tool_act(['type "one copy"'])
+        assert not first["ok"] and "uncertain" in first["error"]
+        second = await agent.tool_act(['type "one copy"'])
+        assert not second["ok"] and "uncertain" in second["error"]
+        assert act.await_count == 1
+
+    asyncio.run(run())
+
+
+def test_new_user_turn_stops_remaining_old_batch_lines():
+    agent, act, _turns, _resolve = recording_agent()
+    agent.s.emit = AsyncMock()
+
+    async def act_and_interrupt(_):
+        await agent._on_event(LiveEvent("activity", active=True))
+        return ["press tab (ok)"]
+
+    act.side_effect = act_and_interrupt
+    result = asyncio.run(agent.tool_act(["press tab", 'type "old instruction"']))
+    assert not result["ok"] and result["completed_lines"] == 1
+    assert act.await_count == 1

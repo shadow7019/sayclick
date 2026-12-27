@@ -1068,11 +1068,11 @@ class Session:
 
         return get_pointer(self.cfg.pointer, self.cfg)
 
-    def brain(self, provider=None, decider=None, planning=False, model=None):
+    def brain(self, provider=None, decider=None, planning=False, model=None, *, strict_decider=False):
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
         model: a provider object to use instead of building one (instant commands)."""
         cfg = self.cfg
-        if model is None:
+        if model is None or strict_decider:
             decision = get_decider(decider or cfg.decider, cfg)
         else:
             try:
@@ -1738,7 +1738,9 @@ class Session:
                 return [self.held_message()]
             await self.fresh()
             try:
-                return await self.brain().raw(lines)
+                # Live already supplied the command. No planner model is
+                # called here, but keep the configured safety decider required.
+                return await self.brain(model=NoModel(), strict_decider=True).raw(lines)
             finally:
                 await self.label("Listening")
 

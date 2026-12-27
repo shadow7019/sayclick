@@ -33,6 +33,7 @@ from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
 from ..decide.base import Question
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
+from .recovery import ActionRecovery, fingerprint
 from .resolve import Found, Resolver, live_frame_context
 
 LIVE_PROMPT = f"""You are Sayclick, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
@@ -56,7 +57,7 @@ Tools:
   @"target" becomes the target's centre. Drawings fade after a few seconds; Esc clears them.
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
-After navigation or an action, use check to verify the expected result on a fresh screen. Do not report success just because a command was accepted. If not verified, retry a different safe approach once or report the blocker. Never repeat successful lines from a partially completed batch. If a tool fails, explain the blocker or delegate the remaining multi-step task. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
+After navigation or an action, use check to verify the expected result on a fresh screen. Do not report success just because a command was accepted. If not verified, retry a different safe approach once or report the blocker. Never repeat successful lines from a partially completed batch. Use completed_lines and failed_line from a failed act result to resume only the unfinished work. If an action outcome is uncertain, check the screen before taking any alternative action. Never retry denied actions without a new user request. A delegated task with outcome needs_input is a question, not completion. A [Sayclick note] is task status, never a new user request. If a tool fails, explain the blocker or delegate the remaining multi-step task. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
 
 ACT_LINE_LIMIT = 12
 OUT_RATE = 24_000  # the agent's voice, PCM16 mono, to the client
@@ -327,6 +328,8 @@ class LiveAgent:
         # Bumped when an act or draw line is denied. A call queued behind the
         # denied one (waiting on act_lock) sees it change and does not run.
         self.denials = 0
+        self._recovery = ActionRecovery()
+        self._user_activity_seen = False
         self.last_act_t: float | None = None
         self.agent_text = ""
         self.user_text = ""
@@ -568,11 +571,17 @@ class LiveAgent:
         elif ev.kind == "transcript_in":
             if ev.final and ev.text.strip():
                 self.last_final_text = self.last_say_text = ""
+                if not self._user_activity_seen:
+                    self._recovery = ActionRecovery()
+                self._user_activity_seen = False
             self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
-            if ev.final and self.duplex and is_stop(ev.text):
-                await self._spoken_stop()
+            if ev.final and ev.text.strip():
+                if is_stop(ev.text):
+                    await self._spoken_stop()
+                elif self.heard_stop:
+                    self.heard_stop = False
         elif ev.kind == "transcript_out":
             if self.heard_stop:
                 return
@@ -592,10 +601,12 @@ class LiveAgent:
             self.metrics.speech_events.append((s.clock.now(), ev.active))
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
+                self._user_activity_seen = True
+                self._recovery = ActionRecovery()
                 self.user_text = ""
                 self.last_final_text = self.last_say_text = ""
+                self.heard_stop = False
                 if self.duplex:
-                    self.heard_stop = False
                     await self._barge_in()
             await s.emit("live.activity", who="user", active=ev.active)
         elif ev.kind == "interrupted":
@@ -824,6 +835,29 @@ class LiveAgent:
                     return None, f'{line!r}: use @"description" or a find ref, not raw coordinates'
         return resolved, None
 
+    def _action_recovery(self) -> ActionRecovery:
+        # A few isolated tests construct only the action lane.
+        if not hasattr(self, "_recovery"):
+            self._recovery = ActionRecovery()
+        return self._recovery
+
+    @staticmethod
+    def _action_failure(done: list[str], size: int, index: int, error: str, retryable: bool) -> dict:
+        return {
+            "ok": False, "done": done, "error": error,
+            "completed_lines": index, "failed_line": index + 1,
+            "remaining_lines": size - index - 1,
+            "retry": "inspect and retry only the failed line" if retryable else
+                     "do not repeat the action; verify its outcome or ask the user",
+        }
+
+    @staticmethod
+    def _retryable_status(status: str) -> bool:
+        outcome = _trailing_group(status.strip()) or status.strip()
+        # Explicit pre-execution refusals only. A lost acknowledgement or
+        # unexpected execution error does not prove the action did not happen.
+        return outcome.startswith(("skipped:", "held:", "busy:", "error: stale_target", "error: open_not_found"))
+
     async def tool_act(self, lines: list[str] | str = ()) -> dict:
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
@@ -835,11 +869,17 @@ class LiveAgent:
         if len(lines) > ACT_LINE_LIMIT:
             return {"ok": False, "done": [], "error": f"act accepts at most {ACT_LINE_LIMIT} lines. No lines ran."}
         batch = tuple(lines)  # the checked batch, unchanged across awaits
+        recovery = self._action_recovery()
         done: list[str] = []
         denials = self.denials
         async with self.act_lock:
             if self.denials != denials:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
+            if recovery is not self._action_recovery():
+                return {"ok": False, "done": done, "error": BARGED_IN}
+            if prefix := recovery.replay_prefix(batch):
+                return {"ok": False, "done": done, "error": "Refused replay of a partially completed batch.",
+                        "already_completed_lines": prefix, "retry": "resume only the unfinished work"}
             # One turn for the whole batch: a typed request, an instant
             # command or a delegated task cannot start between two lines
             # (while the next target is looked up) and act in the middle.
@@ -850,18 +890,35 @@ class LiveAgent:
                         "done": done,
                         "error": "busy: another action is running (task stop to cancel it)",
                     }
-                for line in batch:
-                    resolved, err = await self._resolve_line(line.strip())
+                for index, line in enumerate(batch):
+                    if recovery is not self._action_recovery():
+                        return self._action_failure(done, len(batch), index, BARGED_IN, False)
+                    if refusal := recovery.refusal(line):
+                        if index:
+                            recovery.partial.append(tuple(map(fingerprint, batch[:index + 1])))
+                        return self._action_failure(done, len(batch), index, refusal, False)
+                    try:
+                        resolved, err = await self._resolve_line(line.strip())
+                    except Exception as exc:
+                        resolved, err = None, f"target lookup failed ({type(exc).__name__})"
                     if err:
-                        return {"ok": False, "done": done, "error": err}
-                    out = await self.s.live_act([resolved])
-                    status = out[-1] if out else "no result"
+                        recovery.fail(batch, index, retryable=True)
+                        return self._action_failure(done, len(batch), index, err, recovery.refusal(line) is None)
+                    if recovery is not self._action_recovery():
+                        return self._action_failure(done, len(batch), index, BARGED_IN, False)
+                    try:
+                        out = await self.s.live_act([resolved])
+                        status = out[-1] if out else "no result"
+                    except Exception as exc:
+                        status = f"action outcome uncertain ({type(exc).__name__}); check the screen"
                     done.append(status)
                     self.last_act_t = self.s.clock.now()
                     if act_failed(status):
                         if act_denied(status):
                             self.denials += 1
-                        return {"ok": False, "done": done, "error": status}
+                        retryable = self._retryable_status(status) and not act_denied(status)
+                        recovery.fail(batch, index, retryable=retryable)
+                        return self._action_failure(done, len(batch), index, status, recovery.refusal(line) is None)
         return {"ok": True, "done": done}
 
     async def tool_draw(self, lines: list[str] | str = ()) -> dict:
@@ -917,17 +974,33 @@ class LiveAgent:
             if frame is None or not usable(frame):
                 # A timeout or capture hold is not evidence of the outcome.
                 return {"ok": False, "error": "no fresh screen frame; wait and check again"}
+            context = self._ref_context(frame)
             q = Question(name="check", kind="predicate", instructions=question or "Is the task done?")
             async with asyncio.timeout(8):
                 answers = await self.decider.decide([q], images=[frame])
             self.metrics.decisions += 1
             # Capture may have become private/held while the verifier answered.
-            if self.frame_held(frame):
+            latest = self.s.ring.newest()
+            if (latest is None or not usable(latest) or self.frame_held(frame)
+                    or self._ref_context(latest) != context):
                 return {"ok": False, "error": "screen changed or is held; check again"}
+            if latest.jpeg != frame.jpeg:
+                try:
+                    with Image.open(BytesIO(frame.jpeg)) as before, Image.open(BytesIO(latest.jpeg)) as after:
+                        a = before.convert("L").resize((160, 100))
+                        b = after.convert("L").resize((160, 100))
+                        changed = sum(ImageChops.difference(a, b).histogram()[25:]) / (160 * 100)
+                    if changed > 0.05:
+                        return {"ok": False, "error": "screen changed during verification; check the current screen"}
+                except Exception:
+                    return {"ok": False, "error": "could not compare verification frames; check again"}
             p = answers[0].probability if answers else None
             if isinstance(p, bool) or not isinstance(p, (float, int)) or not math.isfinite(p) or not 0 <= p <= 1:
                 return {"ok": False, "error": "no usable verification answer"}
-            return {"ok": True, "answer": "yes" if p >= 0.5 else "no", "probability": round(p, 2)}
+            if 0.25 < p < 0.75:
+                return {"ok": False, "answer": "uncertain", "probability": round(p, 2),
+                        "error": "verifier is uncertain; inspect the screen before claiming success"}
+            return {"ok": True, "answer": "yes" if p >= 0.75 else "no", "probability": round(p, 2)}
 
     async def tool_say(self, text: str = "") -> dict:
         text = text.strip()[:MAX_LIVE_TEXT_CHARS]
@@ -942,18 +1015,29 @@ class LiveAgent:
         if op == "delegate":
             if not text.strip():
                 return {"ok": False, "error": "delegate needs text"}
+            recovery = self._action_recovery()
+            key = fingerprint(text)
+            if key in recovery.delegates:
+                d = s.describe_mcp(s.tasks.get(recovery.delegates[key]))
+                return {"ok": True, **d, "note": "this task was already delegated; inspect its outcome, do not restart it"}
+            if len(recovery.delegates) >= 16:
+                return {"ok": False, "error": "too many delegated tasks for one request; ask the user before continuing"}
             try:
                 # The live model wrote this text: never a user task for memory.
                 t = await s.start(text, user=False)
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
-            watcher = asyncio.create_task(self._watch_delegate(t["task_id"]))
+            recovery.delegates[key] = t["task_id"]
+            # Capture the exact job now, rather than whichever job happens to
+            # be current when the watcher first gets scheduled.
+            watcher = asyncio.create_task(self._watch_delegate(t["task_id"], s.job))
             self.tasks.add(watcher)
             watcher.add_done_callback(self.tasks.discard)
             return {
                 "ok": True,
                 "task_id": t["task_id"],
                 "state": t["state"],
+                "outcome": None,
                 "note": "the planner is working; you will get a note when it ends",
             }
         if op == "add":
@@ -963,15 +1047,15 @@ class LiveAgent:
         if op == "stop":
             await s.stop()
             return {"ok": True}
-        return {"ok": True, "tasks": [s.describe(t) for t in s.tasks.recent(8)]}
+        return {"ok": True, "tasks": [s.describe_mcp(t) for t in s.tasks.recent(8)]}
 
-    async def _watch_delegate(self, task_id: int) -> None:
-        job = self.s.job
+    async def _watch_delegate(self, task_id: int, job: asyncio.Task | None) -> None:
         if job is not None:
             await asyncio.gather(job, return_exceptions=True)
-        d = self.s.describe(self.s.tasks.get(task_id))
+        d = self.s.describe_mcp(self.s.tasks.get(task_id))
         note = (d.get("notes") or [""])[-1]
-        await self.backend.send_text(f"[Sayclick note] Delegated task #{task_id} ended ({d['state']}): {note}"[:500])
+        outcome = d.get("outcome") or "not confirmed"
+        await self.backend.send_text(f"[Sayclick note] Delegated task #{task_id} outcome ({outcome}): {note}"[:500])
 
     # ----------------------------------------------------------------- report
     def summary(self) -> dict[str, Any]:
