@@ -358,6 +358,7 @@ class LiveAgent:
         self.denials = 0
         self._recovery = ActionRecovery()
         self._user_activity_seen = False
+        self._speech_confirmed = False
         self.last_act_t: float | None = None
         self._full_refresh_epoch = 0
         self.agent_text = ""
@@ -415,7 +416,7 @@ class LiveAgent:
             t.cancel()
         return cancelled
 
-    def _schedule_fault(self, message: str) -> None:
+    def _schedule_fault(self, message: str, *, partial_audio: bool = False) -> None:
         # Set the latch synchronously: nothing more from the partial request
         # may start while the async stop is being scheduled.
         if self.closed or self.faulted:
@@ -424,14 +425,17 @@ class LiveAgent:
         self.heard_stop = True
         self.metrics.errors.append(message)
         self.cancel_tools()
-        self.fault_task = asyncio.create_task(self._stop_fault(message))
+        self.fault_task = asyncio.create_task(self._stop_fault(message, partial_audio))
 
-    async def _stop_fault(self, message: str) -> None:
+    async def _stop_fault(self, message: str, partial_audio: bool) -> None:
         # Never stop a newer Live session that replaced this one.
         if self.s.live is not self:
             return
         try:
-            await self.s.stop()
+            # A failed Live socket is not a planner stop. Fail closed on a
+            # known truncated microphone instruction, which could include Stop.
+            if partial_audio:
+                await self.s.stop()
         finally:
             if self.s.live is self:
                 await self.s.live_stop(disconnected=True, reason=message)
@@ -454,7 +458,9 @@ class LiveAgent:
             return
         if self.audio_pending_bytes + len(pcm) > MAX_PENDING_AUDIO_BYTES or self.audio_q.full():
             self.metrics.audio_overflows += 1
-            self._schedule_fault("Microphone connection fell behind; restart Live and repeat your instruction.")
+            self._schedule_fault(
+                "Microphone connection fell behind; restart Live and repeat your instruction.", partial_audio=True
+            )
             return
         if self.speak:
             try:
@@ -630,16 +636,29 @@ class LiveAgent:
                     self._cancelled_calls.add(cid_str)
                     task.cancel()
         elif ev.kind == "transcript_in":
-            if ev.final and ev.text.strip():
-                text = ev.text.strip()[:MAX_LIVE_TEXT_CHARS]
-                now = s.clock.now()
-                if not self._user_activity_seen and self.final_user_text == text and now - self.last_user_final_t < 1.5:
-                    return  # retransmitted final transcript is not a new instruction
+            text = ev.text.strip()[:MAX_LIVE_TEXT_CHARS]
+            now = s.clock.now()
+            if (ev.final and text and not self._user_activity_seen and self.final_user_text == text
+                    and now - self.last_user_final_t < 1.5 and not is_stop(text)):
+                return
+            if text and not self._speech_confirmed:
+                # VAD alone can be noise. Only recognized speech invalidates
+                # a direct batch and its retry budget. Never cancel the planner.
+                self._speech_confirmed = True
+                if not self._recovery.external:
+                    self._recovery = ActionRecovery()
+                if self.duplex:
+                    for cid, task in list(self._tool_tasks.items()):
+                        if not task.done():
+                            self._barged.add(cid)
+                            task.cancel()
+            if ev.final and text:
+                self._speech_confirmed = False
                 self.user_utterance += 1
                 self.final_user_text = text
                 self.last_user_final_t = now
                 self.last_final_text = self.last_say_text = ""
-                if not self._user_activity_seen or self._recovery.external:
+                if self._recovery.external:
                     self._recovery = ActionRecovery()
                 self._recovery.navigation.allow_multiple_tabs = multiple_tabs_requested(text)
                 self._full_refresh_epoch += 1
@@ -672,8 +691,7 @@ class LiveAgent:
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active and not self._user_activity_seen:
                 self._user_activity_seen = True
-                if not self._recovery.external:
-                    self._recovery = ActionRecovery()
+                self._speech_confirmed = False
                 self._full_refresh_epoch += 1
                 self.user_text = ""
                 self.final_user_text = ""
@@ -681,7 +699,9 @@ class LiveAgent:
                 # VAD can fire for background noise. Only a new, nonempty
                 # final transcript may release a spoken stop.
                 if self.duplex:
-                    await self._barge_in()
+                    await self._interrupt_playback()
+            elif not ev.active:
+                self._user_activity_seen = False
             await s.emit("live.activity", who="user", active=ev.active)
         elif ev.kind == "interrupted":
             # A provider interruption must stop local work as well as speech.
@@ -709,17 +729,9 @@ class LiveAgent:
         elif ev.kind == "error":
             self.metrics.errors.append(ev.text[:200])
 
-    async def _barge_in(self) -> None:
-        """The user started talking on a full-duplex backend, which sends no
-        `interrupted` and cancels nothing itself: tool calls still running
-        stop before their next line and answer that the user talked over
-        them, and while the agent's voice is still playing the client is
-        told to drop it (`interrupted`), as the server does on other models."""
+    async def _interrupt_playback(self) -> None:
+        """Yield the speaker immediately, before recognition finishes."""
         s = self.s
-        for cid, task in list(self._tool_tasks.items()):
-            if not task.done():
-                self._barged.add(cid)
-                task.cancel()
         if s.clock.now() < self.playing_until + PLAYBACK_SLACK_S:
             self.playing_until = NOT_PLAYING
             self.playback_echo.interrupted(s.clock.now())

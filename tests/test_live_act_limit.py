@@ -133,6 +133,9 @@ def test_two_failed_target_lookups_then_block_until_new_user_turn():
         assert resolve.await_count == 2
         act.assert_not_awaited()
         await agent._on_event(LiveEvent("activity", active=True))
+        assert not (await agent.tool_act(['click @"Gmail tab"']))["ok"]
+        assert resolve.await_count == 2
+        await agent._on_event(LiveEvent("transcript_in", text="Try again", final=True))
         resolve.side_effect = lambda line: (line, None)
         assert (await agent.tool_act(['click @"Gmail tab"']))["ok"]
 
@@ -159,6 +162,7 @@ def test_new_user_turn_stops_remaining_old_batch_lines():
 
     async def act_and_interrupt(_):
         await agent._on_event(LiveEvent("activity", active=True))
+        await agent._on_event(LiveEvent("transcript_in", text="instead"))
         return ["press tab (ok)"]
 
     act.side_effect = act_and_interrupt

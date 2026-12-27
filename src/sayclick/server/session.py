@@ -1677,16 +1677,14 @@ class Session:
                 error=f"{why}: Live mode would stream your voice to its model",
             )
             raise ValueError("live mode is off while voice stays on this Mac")
-        # The chosen model first, then the same company's fallbacks (a model
-        # out of quota or not served yet). A client other than the app gets a
-        # fallback only when the brain's config allows it too.
+        # Choosing a model in the app authorizes that model. A different
+        # cloud model must also be allowed by the user's configuration.
         candidates = [spec]
         for alt in fallbacks(spec):
-            if not self.owner:
-                try:
-                    egress.check("live provider", alt, cfg)
-                except ValueError:
-                    continue
+            try:
+                egress.check("live provider", alt, cfg)
+            except ValueError:
+                continue
             candidates.append(alt)
         first_reason = ""
         for n, candidate in enumerate(candidates):

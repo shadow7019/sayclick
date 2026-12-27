@@ -592,7 +592,8 @@ def test_live_audio_backlog_stops_instead_of_silently_dropping_instruction():
     asyncio.run(run())
 
 
-def test_live_worker_failure_ends_session_without_replay():
+@pytest.mark.parametrize("lane", ["frames", "audio", "events"])
+def test_live_worker_failure_ends_session_without_replay(lane):
     async def run():
         s, _ = local_session()
         await s.live_start()
@@ -600,10 +601,14 @@ def test_live_worker_failure_ends_session_without_replay():
         async def broken():
             raise ConnectionError("test transport failure")
         try:
-            await a._supervise("audio", broken)
+            job = s.job = asyncio.create_task(asyncio.Event().wait())
+            await a._supervise(lane, broken)
             assert a.faulted
             await asyncio.wait_for(a.fault_task, timeout=2)
             assert s.live is None
+            assert not job.done()
+            await s.stop()
+            assert job.cancelled()
         finally:
             await s.close()
 

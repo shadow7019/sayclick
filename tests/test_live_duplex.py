@@ -388,7 +388,8 @@ def test_live_start_reports_the_first_reason_when_every_model_fails(monkeypatch)
     asyncio.run(run())
 
 
-def test_a_client_other_than_the_app_gets_only_allowed_fallbacks(monkeypatch, capsys):
+@pytest.mark.parametrize("owner", [True, False])
+def test_only_configured_cloud_fallbacks_are_allowed(monkeypatch, capsys, owner):
     monkeypatch.setitem(FALLBACKS, ("fake", "fixture"), ("gemini-live:gemini-4-live",))
     # Without a key the Gemini fallback could never reach Google, even if tried.
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -400,7 +401,7 @@ def test_a_client_other_than_the_app_gets_only_allowed_fallbacks(monkeypatch, ca
     monkeypatch.setattr(FakeLiveBackend, "connect", connect)
 
     async def run():
-        s = _session(owner=False, live_provider="fake:fixture")
+        s = _session(owner=owner, live_provider="fake:fixture")
         try:
             with pytest.raises(ValueError):
                 await s.live_start()
@@ -521,6 +522,9 @@ def test_duplex_talking_over_a_running_tool_call_stops_it():
             _push(sock, {"event_type": "function_call", "call_id": "c1", "name": "act", "arguments": act})
             await asyncio.wait_for(started.wait(), 1)
             _push(sock, USER_TALKS)
+            await _settle()
+            assert agent.tasks and "c1" not in _results(sock)
+            _push(sock, {"event_type": "output.transcript.delta", "transcript_id": "u2", "text": "instead"})
             await _settle()
             # Stopped inside its first line: the second never ran, and the model is told why.
             assert ran == [['click @"Safari"']]
