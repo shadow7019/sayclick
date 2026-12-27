@@ -1427,7 +1427,8 @@ class Session:
     INSTANT_ERRORS = {
         "open_scheme_refused": "only HTTP, HTTPS and mailto drafts are supported",
         "open_invalid_url": "check the link or mail address",
-        "open_not_found": "no app or folder by that name",
+        "open_not_found": "no unique app or existing folder by that name; specify its exact name, bundle identifier or folder path",
+        "release_input_before_open": "release held keys or mouse buttons before changing apps",
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",

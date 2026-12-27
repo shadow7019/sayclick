@@ -13,8 +13,10 @@ target and this module finds it.
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
@@ -47,7 +49,13 @@ ROLE_WORDS: dict[str, set[str]] = {
     "password": {"AXSecureTextField"},
     "link": {"AXLink"},
     "checkbox": {"AXCheckBox"},
-    "tab": {"AXTab", "AXTabButton", "AXRadioButton"},
+    "tab": {"AXTab", "AXTabButton"},
+    "radio": {"AXRadioButton"},
+    "switch": {"AXSwitch", "AXCheckBox"},
+    "slider": {"AXSlider"},
+    "dropdown": {"AXPopUpButton", "AXComboBox", "AXMenuButton"},
+    "row": {"AXRow"},
+    "cell": {"AXCell"},
     "menu": {"AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXMenuBarItem"},
 }
 ORDINALS = {
@@ -100,13 +108,16 @@ STOP = {
     "tap",
 }
 INTERACTIVE = (
-    TEXT_ROLES | BUTTON_ROLES | {"AXCell", "AXRow", "AXMenuBarItem", "AXDisclosureTriangle", "AXImage", "AXStaticText"}
+    TEXT_ROLES | BUTTON_ROLES | {"AXCell", "AXRow", "AXMenuBarItem", "AXDisclosureTriangle", "AXImage", "AXStaticText", "AXSlider", "AXSwitch"}
 )
 
 
 def words(text: str) -> list[str]:
     out = []
-    for w in re.findall(r"[^\W_]+", text.casefold()):
+    # Keep combining marks in scripts such as Hindi as part of the word.
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    tokens = "".join(ch if ch.isalnum() or unicodedata.category(ch).startswith("M") else " " for ch in normalized).split()
+    for w in tokens:
         out.append(w[:-1] if w.isascii() and len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
     return out
 
@@ -144,11 +155,15 @@ def live_frame_context(session, frame: Frame) -> tuple:
 
 
 def candidate_text(c: dict) -> str:
-    return " ".join(str(c.get(k) or "") for k in ("title", "label", "placeholder", "id", "value"))
+    # Editable content is not the control name.
+    keys = ("title", "label", "placeholder", "id", "help", "ancestor")
+    if c.get("role") not in TEXT_ROLES:
+        keys += ("value",)
+    return " ".join(str(c.get(k) or "") for k in keys)
 
 
 def describe(c: dict) -> str:
-    name = next((c[k] for k in ("title", "label", "placeholder", "id") if c.get(k)), "")
+    name = next((c[k] for k in ("title", "label", "placeholder", "help", "ancestor", "id") if c.get(k)), "")
     return f"{c.get('role', '')} '{name}'".strip()
 
 
@@ -165,12 +180,19 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) ->
         # Partial names cannot justify a deterministic coordinate click.
         if hit != len(target_words):
             return 0.0
-        s = 1.0
+        names = [set(words(str(c.get(k) or ""))) for k in ("title", "label", "placeholder")]
+        wanted = set(target_words)
+        if any(wanted == name for name in names):
+            s = 1.0
+        elif any(wanted <= name for name in names):
+            s = 0.90
+        elif wanted <= cw:
+            s = 0.80
+        else:
+            s = 0.70
     role = c.get("role", "")
-    if roles:
-        if role not in roles:
-            return 0.0
-        s += 0.3
+    if roles and role not in roles:
+        return 0.0
     if role == "AXStaticText":
         s *= 0.8
     elif role not in INTERACTIVE:
@@ -189,6 +211,16 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
         if t in ROLE_WORDS:
             roles = (roles or set()) | ROLE_WORDS[t]
     content = [t for t in toks if t not in STOP and t not in ORDINALS and t not in ROLE_WORDS]
+    # Compound roles are constraints, not a union of unrelated UI types.
+    pairs = set(zip(toks, toks[1:]))
+    if ("menu", "item") in pairs:
+        roles = {"AXMenuItem"}
+    elif ("menu", "button") in pairs:
+        roles = {"AXMenuButton", "AXPopUpButton"}
+    elif ("radio", "button") in pairs:
+        roles = {"AXRadioButton"}
+    elif ("menu", "bar") in pairs:
+        roles = {"AXMenuBarItem"}
     if "tab" in toks:
         # Require the name of the tab, not an unrelated page link or text field.
         # Ambiguous named tabs go to visual grounding instead of guessing.
@@ -243,6 +275,40 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
     if i >= len(group):
         return None
     return group[i], best
+
+
+def navigation_controls(candidates, width: int, height: int, limit: int = 40) -> list[dict]:
+    """A bounded, value-free inventory of current AX controls.
+    Evidence only, not a click target or proof of visual visibility.
+    """
+    items = []
+    for c in candidates:
+        if not isinstance(c, dict) or c.get("enabled") is False:
+            continue
+        role = c.get("role")
+        if not isinstance(role, str) or role not in INTERACTIVE or role == "AXStaticText":
+            continue
+        coords = [c.get(k) for k in ("x", "y", "w", "h")]
+        if any(type(n) not in (int, float) or not math.isfinite(n) for n in coords):
+            continue
+        x, y, w, h = coords
+        if not (0 <= x < width and 0 <= y < height and w > 0 and h > 0
+                and x + w / 2 < width and y + h / 2 < height):
+            continue
+        name = "" if role == "AXSecureTextField" else next(
+            (str(c[k]) for k in ("title", "label", "placeholder", "help", "ancestor") if c.get(k)), ""
+        )
+        name = " ".join("".join(ch for ch in name if ch.isprintable()).split())[:120]
+        if not name and role not in TEXT_ROLES:
+            continue
+        horizontal = ("left", "center", "right")[min(2, int(3 * (x + w / 2) / width))]
+        vertical = ("top", "middle", "bottom")[min(2, int(3 * (y + h / 2) / height))]
+        item = {"role": role, "name": name, "region": f"{vertical} {horizontal}"}
+        if c.get("layer"):
+            item["in_open_layer"] = True
+        items.append((not bool(c.get("layer")), y, x, item))
+    items.sort(key=lambda row: row[:3])
+    return [row[3] for row in items[:limit]]
 
 
 class GroundingUnavailable(RuntimeError):

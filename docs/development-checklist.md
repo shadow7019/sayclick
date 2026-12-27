@@ -84,3 +84,13 @@ The first development commit is present on GitHub; main was unchanged at verific
 - [x] Allow Live to steer its active delegated task with a new final user utterance only; preserve safety checks and reject duplicate steering. Add per-tool p50/p95 latency summaries (no real latency measurements yet). Ten focused isolated checks passed in this batch (four new tests and six baseline AX examples; fixture dependencies, not a full regression suite).
 - [ ] Verify model listings and exact chosen model access using the user's on-device credentials, then run the synthetic vision checks and the same-Mac native acceptance tasks. Native macOS build, permissions, real screen/mic, acoustic echo, provider quotas and cross-app task success remain unverified.
 - [ ] Review full safety and release gates before merging. The user requested focused sandbox checks only, not a full regression run.
+
+
+## General desktop navigation (not browser-specific)
+
+- Shared navigation path now covers named apps, folders, known URLs, app controls, tabs, menu items, dialogs and file selection through the visible file browser or Open dialog. Live's new read-only `inspect` tool reports the current app, mode, capture scope and bounded named AX controls without field values; it is evidence, not a click instruction.
+- Deterministic AX matching distinguishes radio buttons from tabs, sliders, dropdowns, menu items, rows and cells, ranks exact labels above partial names, and does not match an editable field by its contents. Whole-display AX queries prefer the focused window and reject window changes during the query. Private capture retains its existing scope.
+- Background workspace navigation follows the app, link handler or Finder even if it is still launching; unknown handlers cannot silently route keys into the old/frontmost app. Exact installed/running app identity must be unique.
+- Native acceptance matrix: open/switch apps (Finder, Notes, Calculator, a third-party app); navigate multiple windows in one app; move across folders and choose a document through Open; open and navigate app menus, dialogs, controls, lists and tabs; verify the correct context after every transition and test hidden/ambiguous targets and private capture refusal. No arbitrary file launching or automatic expansion of capture scope. Test on both Gemini and NVIDIA configurations. Native macOS/provider testing is still required.
+
+Focused sandbox evidence: four new general-navigation tests and two pre-existing AX matching tests passed, using the actual resolver and instant grammar and an isolated Live inspection method with a fixture session. Python syntax checks passed. Native Swift tests have been added but not run here.

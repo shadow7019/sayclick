@@ -211,7 +211,7 @@ def match(
     request = _POLITE.sub("", text.strip())
     if please := _PLEASE_SUFFIX.search(request):
         request = request[: please.start()].rstrip().removesuffix(",")
-    if match_open := re.fullmatch(r"open\s+(.+)", request, re.I):
+    if match_open := re.fullmatch(r"(?:open|go\s+to)\s+(.+)", request, re.I):
         rest = match_open[1]
         quoted = _quoted(rest)
         if quoted is not None or not any(c.isspace() for c in rest):
@@ -275,7 +275,16 @@ def match(
             return None
         return Intent("type", text=body)
 
-    if verb == "open" and rest:
+    # Launch is an explicit app request; switching named tabs/windows or
+    # ambiguous destinations stays on the planner path. Quoted folder/app
+    # names preserve punctuation, including spaces in absolute paths.
+    if verb in ("open", "launch") and rest:
+        quoted = _quoted(rest)
+        if quoted is not None:
+            if (quoted and len(quoted) <= MAX_LINK_CHARS and quoted.isprintable()
+                    and not re.search(r"\b(?:tab|window)$", quoted, re.I)):
+                return Intent("open", text=quoted)
+            return None
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
         name = re.sub(r"\s(app|application)$", "", name, flags=re.I).strip()
         name = re.sub(r"\sfolder$", "", name, flags=re.I).strip()
@@ -287,6 +296,7 @@ def match(
             or _ARTICLE.match(name)
             or _TASKY.search(name)
             or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
+            or re.search(r"\b(?:tab|window|dialog|menu)$", name, re.I)
         ):
             return None
         return Intent("open", text=name)

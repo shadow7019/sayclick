@@ -284,3 +284,34 @@ import Testing
         #expect(UserInputTap.observe(.keyDown, key, time: 1)?.x == nil)
     }
 }
+
+
+@Suite struct GeneralNavigationRoutingTests {
+    @Test func backgroundFolderAndPendingLinkRouteToCorrectApp() {
+        let e = Executor(mode: .background, poster: RecordingPoster())
+        e.resolveOpen = { name in name == "Downloads" ? .folder(path: "/fixture/Downloads") : .app(path: "/fixture/Editor.app") }
+        e.performOpen = { _, _ in nil }
+        e.folderHandler = { URL(fileURLWithPath: "/fixture/Finder.app") }
+        e.defaultHandler = { _ in URL(fileURLWithPath: "/fixture/Browser.app") }
+        e.runningPID = { path in path.hasSuffix("Editor.app") ? 100 : path.hasSuffix("Finder.app") ? 200 : nil }
+        #expect(e.execute(.open(target: "Editor"), mapping: nil).ok && e.lastPID == 100)
+        #expect(e.execute(.open(target: "Downloads"), mapping: nil).ok && e.lastPID == 200)
+        #expect(e.execute(.open(target: "https://example.org"), mapping: nil).ok)
+        #expect(e.lastPID == nil && e.launchingPath == "/fixture/Browser.app")
+        e.launchWait = 0
+        #expect(e.targetPID(at: nil) == nil)
+    }
+
+    @Test func unknownHandlerCannotFallBackToFrontmostApp() {
+        let e = Executor(mode: .background, poster: RecordingPoster())
+        e.performOpen = { _, _ in nil }
+        e.defaultHandler = { _ in nil }
+        #expect(e.execute(.open(target: "https://example.org"), mapping: nil).ok)
+        #expect(e.targetPID(at: nil) == nil)
+    }
+
+    @Test func onlyRadioButtonsInTabContainersBecomeTabs() {
+        #expect(AXSearch.reportedRole(role: "AXRadioButton", subrole: "", parentRole: "AXTabGroup") == "AXTabButton")
+        #expect(AXSearch.reportedRole(role: "AXRadioButton", subrole: "", parentRole: "AXGroup") == "AXRadioButton")
+    }
+}

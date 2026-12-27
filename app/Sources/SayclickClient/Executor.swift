@@ -78,6 +78,9 @@ public final class Executor {
     let ownPID = ProcessInfo.processInfo.processIdentifier
     /// Where the last pid-targeted command went (keyboard follows the last click).
     public private(set) var lastPID: pid_t?
+    // A successful workspace open with an unknown handler must not send the
+    // next keystroke to whatever app happened to be in front.
+    private var navigationHandlerUnknown = false
     /// Background mode tries AX before events. Off = always CGEventPostToPid.
     public var preferAX = true
     /// OS events actually posted (not planned), for proofs and tests.
@@ -241,7 +244,11 @@ public final class Executor {
         if let name = targetApp {
             return Apps.find(name)?.processIdentifier
         }
-        if let p = point, let pid = Apps.pidAt(p, excluding: [ownPID]) { return pid }
+        if let p = point {
+            if let pid = Apps.pidAt(p, excluding: [ownPID]) { return pid }
+            if mode == .background { return nil }  // no app at the requested point
+        }
+        if navigationHandlerUnknown && mode == .background { return nil }
         if let path = launchingPath {
             // A Background `open` of an app still launching: its keys wait for
             // it, and never go to the app used before or the one in front.
@@ -447,6 +454,7 @@ public final class Executor {
         }
         lastPID = pid
         launchingPath = nil  // a click on another app names where keys go now
+        navigationHandlerUnknown = false
         if let selection, case .type(let text) = cmd {
             return replaceSelection(selection, text: text, pid: pid, requested: nil, planned: planned)
         }
@@ -725,11 +733,12 @@ public final class Executor {
             return fm.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue && !NSWorkspace.shared.isFilePackage(atPath: p)
         }
         if let t = OpenTarget.resolve(name, home: fm.homeDirectoryForCurrentUser.path, isFolder: isFolder,
-                                      list: { (try? fm.contentsOfDirectory(atPath: $0)) ?? [] }) {
+                                      list: { _ in [] }) {
             return t
         }
-        if !name.hasPrefix("/"), !name.hasPrefix("~"), let url = Apps.find(name)?.bundleURL { return .app(path: url.path) }
-        return ApplicationNames.installed(name)
+        // Do not pick the first matching installed/running app when several
+        // bundles publish the same name. Ask for the exact bundle identity.
+        return ApplicationNames.unique(name, additional: NSWorkspace.shared.runningApplications.compactMap(\.bundleURL))
     }
 
     /// Opens the app (NSWorkspace) or the folder (in Finder). `activate`:
@@ -774,6 +783,7 @@ public final class Executor {
     /// Set by the session. Missing capture identity must never select a default browser.
     public var targetBrowser: () -> URL? = { nil }
     public var defaultHandler: (URL) -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: $0) }
+    public var folderHandler: () -> URL? = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder") }
 
     /// With a target app, `open` may only bring that app forward.
     func isTargetApp(_ path: String) -> Bool {
@@ -792,6 +802,7 @@ public final class Executor {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
         // execute() refuses this first in Guide; kept here too so no path opens an app.
         if mode == .guide { return fail(Self.guideRefusal) }
+        if mode == .background && !held.isEmpty { return fail("release_input_before_open") }
         let target: OpenTarget
         do {
             if let url = try OpenTarget.linkURL(name) {
@@ -835,23 +846,31 @@ public final class Executor {
         // (keys, typing) until a click names another.
         if mode == .background, held.isEmpty {
             launchingPath = nil
+            lastPID = nil
+            navigationHandlerUnknown = false
+            let path: String?
             switch target {
-            case .app(let path):
+            case .app(let appPath):
                 // NSWorkspace's list of running apps catches up on the main
                 // run loop, after the launch completes: an app that was not
                 // running can be missing from it here. Keys then went to the
                 // app in front ("open calculator and add 2 and 2" typed into
                 // Finder, public benchmark). Its keys wait for it instead.
+                // Assign the same pending route for all workspace destinations.
+                path = appPath
+            case .link(let url, let browser):
+                path = (browser ?? defaultHandler(url))?.path
+            case .folder:
+                path = folderHandler()?.path
+            }
+            if let path {
                 if let pid = runningPID(path) {
                     lastPID = pid
                 } else {
-                    lastPID = nil
                     launchingPath = path
                 }
-            case .link(let url, let browser):
-                // A following key must not go to the app used before the link.
-                lastPID = (browser ?? defaultHandler(url)).flatMap { runningPID($0.path) }
-            case .folder: break
+            } else {
+                navigationHandlerUnknown = true
             }
         }
         var observed = ["open": kind]
@@ -955,6 +974,8 @@ public final class Executor {
             return fail("target_changed")
         }
         lastPID = pid
+        launchingPath = nil
+        navigationHandlerUnknown = false
         let app = AXNode.application(pid: pid)
         let t = clock.now()
 

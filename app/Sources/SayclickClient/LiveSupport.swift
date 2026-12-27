@@ -11,6 +11,7 @@ extension AXNode: ContextNode {}
 public enum AXSearch {
     static let roles: Set<String> = AXNode.textRoles.union(AXNode.pressRoles).union([
         "AXStaticText", "AXCell", "AXRow", "AXImage", "AXLink", "AXDisclosureTriangle", "AXTab", "AXTabButton",
+        "AXSlider", "AXSwitch",
     ])
 
     /// The app AX may read. With a target set, only that target: the process
@@ -31,6 +32,12 @@ public enum AXSearch {
         return nil
     }
 
+    static func focusedWindow(of app: NSRunningApplication?) -> AXNode? {
+        guard let app else { return nil }
+        let root = AXNode.application(pid: app.processIdentifier)
+        return root.node(kAXFocusedWindowAttribute) ?? root.node(kAXMainWindowAttribute)
+    }
+
     /// Password fields (NSSecureTextField reports role AXTextField with
     /// subrole AXSecureTextField) are listed by role and frame only, so their
     /// names and values never leave.
@@ -42,22 +49,27 @@ public enum AXSearch {
     /// AXSearchField and is reported as AXSearchField: the safety gate lets
     /// Return there search without asking, and never trusts a field's label
     /// for that ("Email address" is a form field).
-    public static func reportedRole(role: String, subrole: String) -> String {
-        role == "AXTextField" && subrole == "AXSearchField" ? "AXSearchField" : role
+    public static func reportedRole(role: String, subrole: String, parentRole: String? = nil) -> String {
+        if role == "AXTextField" && subrole == "AXSearchField" { return "AXSearchField" }
+        if role == "AXRadioButton" && (parentRole == "AXTabGroup" || parentRole == "AXTabBar") { return "AXTabButton" }
+        return role
     }
 
-    public static func elements(of a: NSRunningApplication?, mapping: Mapping?, limit: Int = 300, maxNodes: Int = 4000) -> (String?, [AXElementInfo]) {
-        let (name, found) = collect(of: a, mapping: mapping, limit: limit, maxNodes: maxNodes)
+    public static func elements(of a: NSRunningApplication?, mapping: Mapping?, limit: Int = 300, maxNodes: Int = 4000, focusedOnly: Bool = false) -> (String?, [AXElementInfo]) {
+        let (name, found) = collect(of: a, mapping: mapping, limit: limit, maxNodes: maxNodes, focusedOnly: focusedOnly)
         return (name, found.map(\.1))
     }
 
     /// The walk behind `elements` and the element table (`ElementReader`):
     /// each listed element with its AX handle.
-    static func collect(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int) -> (String?, [(AXNode, AXElementInfo)]) {
+    static func collect(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int, focusedOnly: Bool = false) -> (String?, [(AXNode, AXElementInfo)]) {
         guard let a, let m = mapping else { return (nil, []) }
         let root = AXNode.application(pid: a.processIdentifier)
         var out: [(AXNode, AXElementInfo)] = []
-        let windows = root.allWindows
+        let focused = root.node(kAXFocusedWindowAttribute) ?? root.node(kAXMainWindowAttribute)
+        // Whole-display navigation must not match controls from other windows
+        // behind the focused one. Private capture retains its shared window table.
+        let windows = focusedOnly ? (focused.map { [$0] } ?? root.allWindows) : root.allWindows
         // Open menus, popovers, sheets and dialogs are walked first, so the
         // node and element caps never cut them for controls behind them.
         // Only this app's tree: the same root, the same secure-field rule.
@@ -67,7 +79,6 @@ public enum AXSearch {
         // open container it sits in (`layer`).
         // The last field is true only for an open container's own entry.
         // Prefer the focused window before the element cap cuts the walk.
-        let focused = root.node(kAXFocusedWindowAttribute)
         let ordered = windows.filter { w in focused.map { !CFEqual($0.element, w.element) } ?? true }
         var stack: [(AXNode, String, String, String?, Bool)] = ordered.reversed().map { ($0, "", "", nil, false) }
         if let focused { stack.append((focused, "", "", nil, false)) }
@@ -102,7 +113,7 @@ public enum AXSearch {
                 let named = !(title.isEmpty && label.isEmpty && id.isEmpty && placeholder.isEmpty && value.isEmpty)
                 if named || ElementContext.listsUnnamed(pressable: AXNode.pressRoles.contains(role), help: help, ancestor: ancestor) {
                     let unnamed = title.isEmpty && label.isEmpty && placeholder.isEmpty && help.isEmpty && id.isEmpty
-                    out.append((n, AXElementInfo(role: reportedRole(role: role, subrole: subrole), title: title.nilIfEmpty, label: label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
+                    out.append((n, AXElementInfo(role: reportedRole(role: role, subrole: subrole, parentRole: role == "AXRadioButton" ? n.parent?.role : nil), title: title.nilIfEmpty, label: label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
                                                  id: id.nilIfEmpty, value: value.nilIfEmpty,
                                                  x: r.x, y: r.y, w: r.w, h: r.h, enabled: n.enabled ? nil : false,
                                                  help: help.nilIfEmpty, ancestor: unnamed ? ancestor.nilIfEmpty : nil,

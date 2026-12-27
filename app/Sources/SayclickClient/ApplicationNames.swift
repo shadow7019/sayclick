@@ -9,7 +9,7 @@ enum ApplicationNames {
     /// translated name from one of its InfoPlist.strings.
     enum Match: Equatable { case identity, localized }
 
-    static func match(_ query: String, url: URL) -> Match? {
+    static func match(_ query: String, url: URL, identityOnly: Bool = false) -> Match? {
         func equal(_ candidate: String?) -> Bool {
             candidate?.caseInsensitiveCompare(query) == .orderedSame
         }
@@ -18,6 +18,7 @@ enum ApplicationNames {
         if equal(bundle.bundleIdentifier) { return .identity }
         let keys = ["CFBundleDisplayName", "CFBundleName"]
         if keys.contains(where: { equal(bundle.infoDictionary?[$0] as? String) }) { return .identity }
+        if identityOnly { return nil }
         for key in keys {
             for tag in bundle.localizations {
                 let value: String?
@@ -36,28 +37,32 @@ enum ApplicationNames {
 
     static func matches(_ query: String, url: URL) -> Bool { match(query, url: url) != nil }
 
-    /// Fallback when the ordinary filename and running-app lookups miss.
+    /// Resolve exact identities across installed and running application bundles.
     /// A localized name never wins over another app's identity: when any
     /// bundle matches by filename, bundle identifier or Info.plist name, only
     /// those count. Two matches at the deciding level resolve to nothing.
     static func installed(_ name: String, directories: [String] = OpenTarget.appDirectories(
         home: FileManager.default.homeDirectoryForCurrentUser.path
     )) -> OpenTarget? {
+        unique(name, directories: directories, additional: [])
+    }
+
+    static func unique(_ name: String, directories: [String] = OpenTarget.appDirectories(
+        home: FileManager.default.homeDirectoryForCurrentUser.path
+    ), additional: [URL]) -> OpenTarget? {
         let fm = FileManager.default
         let query = name.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty, !query.contains("/"), !query.hasPrefix("~") else { return nil }
-        var identity: [URL] = [], localized: [URL] = []
-        for dir in directories {
-            let urls = (try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil)) ?? []
-            for url in urls where url.pathExtension.lowercased() == "app" {
-                switch match(query, url: url) {
-                case .identity?: identity.append(url)
-                case .localized?: localized.append(url)
-                case nil: break
-                }
-            }
+        let candidates = directories.flatMap {
+            (try? fm.contentsOfDirectory(at: URL(fileURLWithPath: $0), includingPropertiesForKeys: nil)) ?? []
+        } + additional
+        var seen = Set<URL>()
+        let distinct = candidates.filter { url in
+            url.pathExtension.lowercased() == "app" && seen.insert(url.resolvingSymlinksInPath().standardizedFileURL).inserted
         }
-        let hits = identity.isEmpty ? localized : identity
+        // The usual app-name path does not need to read every localization.
+        let identity = distinct.filter { match(query, url: $0, identityOnly: true) == .identity }
+        let hits = identity.isEmpty ? distinct.filter { match(query, url: $0) == .localized } : identity
         guard hits.count == 1, let url = hits.first else { return nil }
         return .app(path: url.path)
     }

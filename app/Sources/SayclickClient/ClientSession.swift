@@ -647,17 +647,23 @@ public final class ClientSession {
         let target = config.targetApp ?? q.app
         let bound = config.isPrivate ? capturer?.bound : nil
         let mapping = latest
+        let focusedOnly = !config.isPrivate
         let t0 = Date()
         axWork.async { [weak self] in
             let app = AXSearch.app(target: target, bound: bound)
-            let (name, els) = AXSearch.elements(of: app, mapping: mapping)
+            let beforeWindow = focusedOnly ? AXSearch.focusedWindow(of: app) : nil
+            let (name, els) = AXSearch.elements(of: app, mapping: mapping, focusedOnly: focusedOnly)
+            let afterWindow = focusedOnly ? AXSearch.focusedWindow(of: app) : nil
+            let sameWindow: Bool
+            if let beforeWindow, let afterWindow { sameWindow = CFEqual(beforeWindow.element, afterWindow.element) }
+            else { sameWindow = beforeWindow == nil && afterWindow == nil }
             let wins = AXSearch.windowRects(of: app, mapping: mapping)
             DispatchQueue.main.async {
                 guard let self else { return }
                 let current = AXSearch.app(target: target, bound: bound)
                 // A walk may take hundreds of ms. If focus or the capture
                 // mapping moved meanwhile, do not publish old coordinates.
-                let valid = mapping != nil && self.latest == mapping
+                let valid = mapping != nil && self.latest == mapping && sameWindow
                     && current?.processIdentifier == app?.processIdentifier && app != nil
                 let result = valid ? els : []
                 self.send(EventType.axResult, AXResult(queryID: q.query_id, app: valid ? name : nil,
