@@ -32,6 +32,7 @@ from ..audio.utterance import is_stop
 from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
 from ..decide.base import Question
 from ..types import Frame, ToolSpec
+from ..navigation import multiple_tabs_requested
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from .recovery import ActionRecovery, fingerprint
 from .resolve import Found, GroundingUnavailable, Resolver, live_frame_context, navigation_controls
@@ -39,7 +40,7 @@ from .verify import can_see
 
 LIVE_PROMPT = f"""You are Sayclick, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
-Act with tools as soon as the request is clear; follow the configured mode and safety gate. Do not merely acknowledge an actionable request. Delegate multi-item or repeated tasks immediately with the full user instruction, especially when the user asks to keep going. Completing one item is not completion of the workflow; continue to the next visible requested item until the workflow ends, the user stops, or a genuine blocker arises. Never read out coordinates. Give a useful answer to questions; when a detailed explanation is requested, use say(text) for the complete written answer. Avoid repeated acknowledgments and do not respond to your own voice or tool results as if they were new user requests.
+Act with tools as soon as the request is clear; follow the configured mode and safety gate. Do not merely acknowledge an actionable request. Choose one action route: direct tools for short jobs or delegate the full job once. Do not directly act again after delegation, including after its completion note. Open a destination once: an open URL command creates or selects a browser destination by itself; never combine new-tab and open URL. If a blank tab was created, use its existing address bar. Inspect after navigation; do not create a second tab to verify the first. Delegate multi-item or repeated tasks immediately with the full user instruction, especially when the user asks to keep going. Completing one item is not completion of the workflow; continue to the next visible requested item until the workflow ends, the user stops, or a genuine blocker arises. Never read out coordinates. Give a useful answer to questions; when a detailed explanation is requested, use say(text) for the complete written answer. Avoid repeated acknowledgments and do not respond to your own voice or tool results as if they were new user requests.
 
 Tools:
 - act(lines): run Sayclick command lines in order, one per item:
@@ -292,7 +293,7 @@ class LiveAgent:
         visual_verifier=_DEFAULT_VERIFIER,
         crop_below: float = 0.3,
         keepalive_s: float = 60.0,
-        idle_gap_s: float = 3.0,
+        idle_gap_s: float = 1.5,
         busy_hold_s: float = 4.0,
         burst_s: float = 2.0,
         speak: bool = False,
@@ -341,6 +342,7 @@ class LiveAgent:
         self._recovery = ActionRecovery()
         self._user_activity_seen = False
         self.last_act_t: float | None = None
+        self._full_refresh_epoch = 0
         self.agent_text = ""
         self.user_text = ""
         self.final_user_text = ""
@@ -460,6 +462,12 @@ class LiveAgent:
                 self.last_voice_t = self.s.clock.now()
             await self.backend.send_audio(pcm, 24000)
 
+    def external_request(self) -> None:
+        """Typed requests belong to the planner; Live must not act on them again."""
+        self._recovery = ActionRecovery()
+        self._recovery.external = True
+        self._full_refresh_epoch += 1
+
     def frame_gap(self) -> float:
         """Seconds between frames right now (see __init__)."""
         now = self.s.clock.now()
@@ -467,7 +475,7 @@ class LiveAgent:
         if self.last_act_t is not None and now - self.last_act_t < self.burst_s:
             burst = getattr(self.backend, "burst_fps", self.backend.max_fps)
             return min(fast, 1.0 / max(0.05, burst))
-        busy = now - self.last_voice_t < 1.0 or now - self.last_tool_t < self.busy_hold_s or bool(self.tasks)
+        busy = now - self.last_voice_t < 2.0 or now - self.last_tool_t < self.busy_hold_s or bool(self.tasks)
         return fast if busy else max(fast, self.idle_gap_s)
 
     def frame_held(self, f: Frame) -> bool:
@@ -482,6 +490,7 @@ class LiveAgent:
         crops of small changes for backends that bill each image separately."""
         ring = self.s.ring
         last_seq, last_sent, prev = 0, -1e9, None
+        last_full, last_context, sent_epoch = -1e9, None, -1
         while True:
             f = await ring.wait_for(lambda f, after=last_seq: f.seq > after, timeout=5)
             if f is None:
@@ -490,15 +499,17 @@ class LiveAgent:
                 # While the client holds frames the newest one may be stale:
                 # never resend it as if it were the screen now.
                 held = getattr(self.s, "frames_held", None) is not None or (f is not None and self.frame_held(f))
-                if f is not None and prev is not None and idle > self.keepalive_s and not held:
+                if f is not None and prev is not None and idle > self.keepalive_s and not held and self._target_frame_usable(f):
                     await self.backend.send_frame(f)  # keeps the 120 s idle timer away
                 continue
             # Wait out the gap, but wake early when the user starts talking.
             while (wait := self.frame_gap() - (time.monotonic() - last_sent)) > 0:
                 await asyncio.sleep(min(wait, 0.1))
             f = ring.newest()
+            if f is None:
+                continue
             last_seq = f.seq
-            if self.frame_held(f):
+            if not self._target_frame_usable(f):
                 self.metrics.frames_skipped += 1
                 continue
             try:
@@ -506,18 +517,27 @@ class LiveAgent:
                     img = im.convert("RGB")
             except Exception:
                 continue
+            context = self._ref_context(f)
+            epoch = self._full_refresh_epoch
+            now = time.monotonic()
+            # Rebase after app/display/hold changes, user input, or every
+            # eight seconds during activity. Preserve detail on small UI changes.
+            force_full = context != last_context or epoch != sent_epoch or now - last_full >= 8.0
             frac, box = diff_box(prev, img)
-            if box is None:
+            if box is None and not force_full:
                 self.metrics.frames_skipped += 1
                 continue
             send, note = f, ""
-            if self.backend.prefers_crops and prev is not None and frac < self.crop_below:
+            if not force_full and box is not None and self.backend.prefers_crops and prev is not None and frac < self.crop_below:
                 send, note = self._crop(f, img, box)
                 self.metrics.crops_sent += 1
             if await self.backend.send_frame(send, note):
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
                 prev = img
+                last_context, sent_epoch = context, epoch
+                if not note:
+                    last_full = last_sent
 
     def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
         x0, y0, x1, y1 = box
@@ -594,8 +614,10 @@ class LiveAgent:
                 self.final_user_text = text
                 self.last_user_final_t = now
                 self.last_final_text = self.last_say_text = ""
-                if not self._user_activity_seen:
+                if not self._user_activity_seen or self._recovery.external:
                     self._recovery = ActionRecovery()
+                self._recovery.navigation.allow_multiple_tabs = multiple_tabs_requested(text)
+                self._full_refresh_epoch += 1
                 self._user_activity_seen = False
             self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
@@ -623,9 +645,11 @@ class LiveAgent:
         elif ev.kind == "activity":
             self.metrics.speech_events.append((s.clock.now(), ev.active))
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
-            if ev.active:
+            if ev.active and not self._user_activity_seen:
                 self._user_activity_seen = True
-                self._recovery = ActionRecovery()
+                if not self._recovery.external:
+                    self._recovery = ActionRecovery()
+                self._full_refresh_epoch += 1
                 self.user_text = ""
                 self.final_user_text = ""
                 self.last_final_text = self.last_say_text = ""
@@ -938,6 +962,8 @@ class LiveAgent:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
             if recovery is not self._action_recovery():
                 return {"ok": False, "done": done, "error": BARGED_IN}
+            if recovery.external or recovery.delegates:
+                return {"ok": False, "done": done, "error": "The planner owns this request. Inspect its outcome; do not repeat its actions."}
             if prefix := recovery.replay_prefix(batch):
                 return {"ok": False, "done": done, "error": "Refused replay of a partially completed batch.",
                         "already_completed_lines": prefix, "retry": "resume only the unfinished work"}
@@ -967,6 +993,17 @@ class LiveAgent:
                         return self._action_failure(done, len(batch), index, err, recovery.refusal(line) is None)
                     if recovery is not self._action_recovery():
                         return self._action_failure(done, len(batch), index, BARGED_IN, False)
+                    app = getattr(self.s, "target_app", None) or getattr(self.s, "state", {}).get("frontmost_app")
+                    command = parse_line(resolved)
+                    # Named new-tab clicks have the same duplicate behaviour
+                    # as Cmd+T. Only classify the ledger entry; execute the
+                    # original grounded click through the usual gate.
+                    if re.fullmatch(r'\s*(?:click|double)\s+@"(?:new tab|new tab button|add tab button)"(?:\s+(?:left|x[1-3]))*\s*', line, re.I):
+                        if isinstance(command, Command) and (command.verb == "double" or command.args.get("count", 1) > 1):
+                            return self._action_failure(done, len(batch), index, "New-tab controls require a single click, not a double click.", True)
+                        command = Command("press", {"keys": ["cmd", "t"]}, resolved)
+                    if isinstance(command, Command) and (why := recovery.navigation.refusal(command, app)):
+                        return self._action_failure(done, len(batch), index, why, False)
                     try:
                         out = await self.s.live_act([resolved])
                         status = out[-1] if out else "no result"
@@ -974,6 +1011,11 @@ class LiveAgent:
                         status = f"action outcome uncertain ({type(exc).__name__}); check the screen"
                     done.append(status)
                     self.last_act_t = self.s.clock.now()
+                    if isinstance(command, Command) and command.verb == "open":
+                        self._full_refresh_epoch = getattr(self, "_full_refresh_epoch", 0) + 1
+                    if isinstance(command, Command) and (not act_failed(status) or (command.verb == "open" and not self._retryable_status(status) and not act_denied(status))):
+                        if command.verb in {"open", "press", "type", "el_type"}:
+                            recovery.navigation.record(command, app)
                     if act_failed(status):
                         if act_denied(status):
                             self.denials += 1
@@ -1013,6 +1055,9 @@ class LiveAgent:
         async with self.act_lock:
             if self.denials != denials:
                 return {"ok": False, "done": [], "error": QUEUED_AFTER_DENY}
+            recovery = self._action_recovery()
+            if recovery.external or recovery.delegates:
+                return {"ok": False, "done": [], "error": "The planner owns this request."}
             out = await self.s.live_act(ready)
             if any(act_denied(o) for o in out):
                 self.denials += 1
@@ -1089,17 +1134,22 @@ class LiveAgent:
                 return {"ok": False, "error": "delegate needs text"}
             recovery = self._action_recovery()
             key = fingerprint(text)
-            if key in recovery.delegates:
-                d = s.describe_mcp(s.tasks.get(recovery.delegates[key]))
+            if recovery.external:
+                return {"ok": False, "error": "The typed request already belongs to the planner."}
+            if recovery.delegates:
+                d = s.describe_mcp(s.tasks.get(next(iter(recovery.delegates.values()))))
                 return {"ok": True, **d, "note": "this task was already delegated; inspect its outcome, do not restart it"}
-            if len(recovery.delegates) >= 16:
-                return {"ok": False, "error": "too many delegated tasks for one request; ask the user before continuing"}
+            if recovery.navigation.did_navigate:
+                return {"ok": False, "error": "Navigation already ran directly. Continue using direct tools on the existing tab; do not delegate and reopen it."}
             try:
                 # The live model wrote this text: never a user task for memory.
-                t = await s.start(text, user=False)
+                async with self.act_lock:
+                    if recovery is not self._action_recovery() or recovery.external or recovery.delegates or recovery.navigation.did_navigate:
+                        return {"ok": False, "error": "The request is already owned or its navigation has started. Do not repeat it."}
+                    t = await s.start(text, user=False)
+                    recovery.delegates[key] = t["task_id"]
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
-            recovery.delegates[key] = t["task_id"]
             self.delegated_task_id = t["task_id"]
             self.delegate_started_utterance = self.user_utterance
             # Capture the exact job now, rather than whichever job happens to

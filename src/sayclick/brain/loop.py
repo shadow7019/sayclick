@@ -45,6 +45,7 @@ from ..commands import (
 from ..decide import base as dq
 from ..decide.base import Decider
 from ..open_links import SCHEME
+from ..navigation import NavigationLedger, multiple_tabs_requested
 from ..providers.base import Message, Provider, ProviderError, blip_delay, next_step, unreadable_reply
 from ..redact import error_text
 from ..safety.gate import (
@@ -724,6 +725,7 @@ class Brain:
         self._turn_strokes = 0
         self._stroke_points = 0
         self._stroke_capped = False
+        self.navigation = NavigationLedger()
         self._opened: str | None = None  # name of the last `open "..."` that ran
         self.said: list[str] = []  # say lines, in order (guide answers, follow-up context)
         # Verbs this turn ran (refused and denied lines included): a turn of
@@ -1619,6 +1621,21 @@ class Brain:
             return
         if "stroke_checked" not in timing.extra and self.skips_past_stroke_limit(cmd, timing, assessment):
             return
+        navigation_line = cmd.verb in {"open", "press", "type", "el_type"}
+        app = self.frontmost_app() if navigation_line else None
+        if navigation_line and not self.cfg.dry_run and (why := self.navigation.refusal(cmd, app)):
+            self._not_run(cmd)
+            if assessment is not None:
+                assessment.cancel()
+            await self.gate.finalize(cmd, Verdict("deny", "duplicate navigation"))
+            self._refused_turn = True
+            timing.dispatched_t = self.clock.now()
+            timing.extra["verdict"] = "deny"
+            timing.extra["error"] = "duplicate_navigation"
+            self.feedback.append(why + " The remaining lines were skipped. Inspect the current screen.")
+            self.confirmed.append(f"{cmd.verb} (skipped: duplicate navigation)")
+            self._finish_timing(timing)
+            return
         if (cmd.verb in MUTATING or cmd.verb in draw.ALL_DRAW_VERBS) and self._repeats(cmd):
             self._not_run(cmd)
             if cmd.verb in draw.ALL_DRAW_VERBS:
@@ -1814,6 +1831,8 @@ class Brain:
             if res.error is None and not (cmd.verb in ("type", "el_type") and leaves_field_at(cmd.args["text"]) < 0):
                 # Focus may have left the password field (or Return sent it).
                 self._secure_focus = False
+        if navigation_line and (res.error is None or (cmd.verb == "open" and "timeout" in str(res.error).lower())):
+            self.navigation.record(cmd, app)
         if res.error is None:
             await self._retarget(cmd)
         if mouse and res.error is None:
@@ -2949,6 +2968,8 @@ class Brain:
 
     async def _run(self, task: str) -> RunResult:
         self.task = task
+        self.navigation = NavigationLedger()
+        self.navigation.allow_multiple_tabs = multiple_tabs_requested(task)
         start = self.clock.now()
         if self.tasks.active() is None:
             if self.note_task_id is None:

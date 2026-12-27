@@ -898,6 +898,8 @@ class Session:
                     await self.heard(d["text"])
                 else:
                     self.request_pointer = _point(d.get("pointer"))
+                    if self.live is not None and not replay:
+                        self.live.external_request()
                     # Typed while a task runs: steer it, the same words the
                     # spoken path steers with (a busy refusal here would
                     # throw the sentence away).

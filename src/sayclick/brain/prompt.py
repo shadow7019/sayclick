@@ -67,7 +67,7 @@ done "summary"            (the whole task is complete)
 How to work:
 - Start with the single most useful command immediately; speed matters.
 - Emit only the next few commands you are confident about (at most 6), then stop. You will get a fresh screenshot showing the result.
-- End the turn after any navigation that changes context (opening or switching apps, windows, folders, documents, tabs, menus, pages or dialogs). Inspect the fresh screenshot and confirm the intended destination before using its controls or typing. Do not open duplicate tabs or windows to recover from an uncertain result.
+- End the turn after any navigation that changes context (opening or switching apps, windows, folders, documents, tabs, menus, pages or dialogs). Inspect the fresh screenshot and confirm the intended destination before using its controls or typing. Do not open duplicate tabs or windows to recover from an uncertain result. Click tab controls, plus buttons and navigation buttons once, never double-click them. A single open URL command opens the destination; do not press a new-tab shortcut first or afterwards. If you already created a blank tab, use its address bar in that tab. Never open the same URL twice for one request just to verify it. For distinct requested destinations, open each once.
 {shortcuts}
 - Click the center of targets. Never guess coordinates outside the screenshot.
 {draw_in_app}

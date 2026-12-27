@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from collections import deque
 
+from ..navigation import NavigationLedger
+
 MAX_LINE_FAILURES = 2
 MAX_TURN_FAILURES = 6
 
@@ -21,6 +23,8 @@ class ActionRecovery:
         self.partial: deque[tuple[bytes, ...]] = deque(maxlen=16)
         self.total_failures = 0
         self.delegates: dict[bytes, int] = {}
+        self.navigation = NavigationLedger()
+        self.external = False
 
     def replay_prefix(self, batch: tuple[str, ...]) -> int:
         """Return the already-run prefix length, only for a failed batch replay."""

@@ -938,6 +938,11 @@ final class AppState: ObservableObject {
         cfg.handsFree = handsFree
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance
+        // Capture faster and retain more UI detail locally; the Live provider still controls its upload cap.
+        cfg.capture.maxFPS = 6
+        cfg.capture.maxEdge = 1600
+        cfg.capture.jpegQuality = 0.75
+        cfg.capture.heartbeat = 0.75
         cfg.capture.includeOwnWindows = letModelSeeSayclick
         cfg.capture.hidePasswordManagers = hidePasswordManagers
         overlay.setVisibleToCapture(letModelSeeSayclick)
