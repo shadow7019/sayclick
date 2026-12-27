@@ -33,6 +33,7 @@ BUTTON_ROLES = {
     "AXCheckBox",
     "AXRadioButton",
     "AXTab",
+    "AXTabButton",
     "AXMenuItem",
 }
 ROLE_WORDS: dict[str, set[str]] = {
@@ -46,7 +47,7 @@ ROLE_WORDS: dict[str, set[str]] = {
     "password": {"AXSecureTextField"},
     "link": {"AXLink"},
     "checkbox": {"AXCheckBox"},
-    "tab": {"AXTab", "AXRadioButton"},
+    "tab": {"AXTab", "AXTabButton", "AXRadioButton"},
     "menu": {"AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXMenuBarItem"},
 }
 ORDINALS = {
@@ -164,6 +165,25 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
         if t in ROLE_WORDS:
             roles = (roles or set()) | ROLE_WORDS[t]
     content = [t for t in toks if t not in STOP and t not in ORDINALS and t not in ROLE_WORDS]
+    if "tab" in toks:
+        # Require the name of the tab, not an unrelated page link or text field.
+        # Ambiguous named tabs go to visual grounding instead of guessing.
+        content = [w for w in content if w != "browser"]
+        tabs = []
+        for c in candidates:
+            if (c.get("role") not in ROLE_WORDS["tab"] or c.get("enabled") is False
+                    or c.get("w", 0) <= 0 or c.get("h", 0) <= 0):
+                continue
+            names = [set(words(str(c.get(k) or ""))) for k in ("title", "label", "placeholder")]
+            if not content or any(set(content) <= name for name in names):
+                tabs.append(c)
+        if ordinal is None:
+            if len(tabs) != 1:
+                return None
+            return tabs[0], 1.0
+        tabs.sort(key=lambda c: (round(c.get("y", 0) / 8), c.get("x", 0)))
+        i = len(tabs) - 1 if ordinal == -1 else ordinal - 1
+        return (tabs[i], 1.0) if 0 <= i < len(tabs) else None
     scored = [(score_candidate(content, roles, c), c) for c in candidates]
     scored = [(s, c) for s, c in scored if s > 0]
     if not scored:
@@ -370,7 +390,7 @@ class Resolver:
             if remaining <= 0:
                 break
             await self._wait_for_retry(target, previous, min(AX_POLL_S, remaining), seq)
-        if cands and self.chooser is not None:
+        if cands and self.chooser is not None and "tab" not in words(target):
             c = await self._choose(target, cands)
             if c is not None:
                 self.stats["ax_choice"] += 1

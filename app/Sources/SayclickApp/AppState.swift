@@ -315,6 +315,7 @@ final class AppState: ObservableObject {
     @Published var talkMovedNote: String?
     /// The latest answer Sayclick gave in words (Copy / Insert).
     @Published var answer: String?
+    private var liveWrittenAnswer = false
     @Published var answerNote: String?
     /// The card holds what went wrong (an error, a lost connection), not an
     /// answer: it says so and offers no Insert.
@@ -1000,11 +1001,25 @@ final class AppState: ObservableObject {
         s.events.liveState = { [weak self, weak s] l in
             guard let self, let s, self.session === s else { return }
             self.liveDetail = l.error ?? l.provider.map { "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps" }
+            if !l.on { self.liveWrittenAnswer = false }
             if !l.on && self.live { self.endLive(notify: false) }
         }
         s.events.say = { [weak self] text in
             self?.demoSaid = text
+            if self?.live == true { self?.liveWrittenAnswer = true }
             self?.showAnswer(text)
+        }
+        s.events.liveTranscript = { [weak self, weak s] t in
+            guard let self, let s, self.session === s else { return }
+            if t.role == "user" {
+                if t.final == true { self.liveWrittenAnswer = false }
+            } else if t.final == true && !self.liveWrittenAnswer {
+                self.showAnswer(t.text)
+            }
+        }
+        s.events.liveActivity = { [weak self, weak s] a in
+            guard let self, let s, self.session === s else { return }
+            if a.who == "user" && a.active { self.liveWrittenAnswer = false }
         }
         s.events.label = { [weak self] l in self?.label = BuddyState(label: l.label) }
         // The companion shows the brain's resting Listening only while the

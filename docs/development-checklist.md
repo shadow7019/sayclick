@@ -6,13 +6,13 @@ Goal: a fast, natural, single-click voice and desktop assistant with its own int
 Status: [x] completed/verified at the stated level, [ ] pending. Code implemented is not the same as native validation.
 
 ## P0 — Basic functionality (release blockers, supersedes polish)
-Reported on Mac with Gemini and NVIDIA keys: Gmail/Safari targets not recognized, tasks not completed, repeated acknowledgments, cramped answers, missing Accessibility onboarding. Root causes unverified.
-- [ ] Verify permission preflight and onboarding for Accessibility, Screen Recording and Microphone; provide settings links and recheck after grant.
+Reported on Mac with Gemini and NVIDIA keys: Gmail/Safari targets not recognized, tasks not completed, repeated acknowledgments, cramped answers, missing Accessibility onboarding. Native root causes remain unverified. Initial code fixes below address specific failure paths.
+- [ ] Verify permission preflight and onboarding for Accessibility, Screen Recording and Microphone; provide settings links and recheck after grant. Existing prompt/link and recheck were confirmed in source; updated the permission explanation and made continuing without grants explicit (Mac UI test pending).
 - [ ] Trace screenshot capture through provider request; reject blank/stale frames and incompatible text-only models with actionable errors.
-- [ ] Combine AX tree, active app/window identity and screenshot grounding; support deterministic app launch and browser navigation when appropriate.
+- [ ] Combine AX tree, active app/window identity and screenshot grounding; support deterministic app launch and browser navigation when appropriate. Live now documents the existing open command and verifies navigation; named tab AX matching requires matching tab roles/names, avoids ambiguous/disabled matches, and falls back to visual grounding. Focused isolated Python checks passed; native tab discovery pending.
 - [ ] Implement bounded plan-act-observe-verify loop; do not report success without evidence.
-- [ ] Deduplicate final utterances and acknowledgments by turn; prevent playback feedback from creating new user turns.
-- [ ] Provide expandable, scrollable conversation history with full responses.
+- [ ] Deduplicate final utterances and acknowledgments by turn; prevent playback feedback from creating new user turns. Duplicate final transcript and say payloads within the same turn now suppressed; focused isolated checks passed. Audible echo/feedback and model-generated repeated phrases still need native testing.
+- [ ] Provide expandable, scrollable conversation history with full responses. Live written/final text now retains up to 12,000 characters and appears in the existing selectable, scrollable answer card without the six-line truncation; full multi-turn history and native layout verification pending.
 - [ ] Native acceptance: open Gmail, switch to existing Safari tab, launch Finder, identify visible controls, answer a screen question, complete a multi-step task; test both Gemini and NVIDIA vision-capable configurations. Record failures and evidence; no simulated pass claims.
 
 ## 0. Comparison and development setup

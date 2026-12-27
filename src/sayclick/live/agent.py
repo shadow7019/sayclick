@@ -36,24 +36,26 @@ from .resolve import Found, Resolver
 
 LIVE_PROMPT = f"""You are Sayclick, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
-Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.
+Act with tools as soon as the request is clear; follow the configured mode and safety gate. Do not merely acknowledge an actionable request. Never read out coordinates. Give a useful answer to questions; when a detailed explanation is requested, use say(text) for the complete written answer. Avoid repeated acknowledgments and do not respond to your own voice or tool results as if they were new user requests.
 
 Tools:
 - act(lines): run Sayclick command lines in order, one per item:
     click @"target"    double @"target"    move @"target"    scroll @"target" 0 5
+    open "Safari"     open "https://mail.google.com/"
     type "text"        press enter         press {"ctrl" if sys.platform == "win32" else "cmd"}+a       wait 300
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Sayclick locates it. A ref from find (@t1) also works. Never write pixel coordinates.
+  To open an explicitly requested application or website, use open with its app name or HTTPS address; no visual search is needed. For example, open Gmail with open "https://mail.google.com/". To switch to an existing tab, find its title with "tab" in the target description and click only the located tab; do not open a duplicate unless the user asks. If a target cannot be found, inspect the current screen or ask which window; never invent a click.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
-- say(text): show a short message on screen (for things the user must read).
+- say(text): show the complete written answer on screen (for things the user must read).
 - draw(lines): draw on the user's screen to show where, never acting, one line per item:
     circle @"target" 30    step 1 @"target" "Type here"    label @"target" "This one"    arrow 40 40 @"target"
     answer "a written answer with details"    clear
   @"target" becomes the target's centre. Drawings fade after a few seconds; Esc clears them.
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
-If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
+After navigation or an action, use check to verify the expected result on a fresh screen. Do not report success just because a command was accepted. If not verified, retry a different safe approach once or report the blocker. Never repeat successful lines from a partially completed batch. If a tool fails, explain the blocker or delegate the remaining multi-step task. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
 
 ACT_LINE_LIMIT = 12
 OUT_RATE = 24_000  # the agent's voice, PCM16 mono, to the client
@@ -67,7 +69,7 @@ HEARD_STOP = "refused: the user said stop; nothing runs until they ask again"
 TOOLS = [
     ToolSpec(
         "act",
-        'Run Sayclick command lines in order (click @"target", type "text", press KEY, scroll, wait). Use @"description" or a find ref instead of coordinates.',
+        'Run Sayclick command lines in order (open "app or HTTPS URL", click @"target", type "text", press KEY, scroll, wait). Use @"description" or a find ref instead of coordinates.',
         {
             "type": "object",
             "properties": {
@@ -92,7 +94,7 @@ TOOLS = [
     ),
     ToolSpec(
         "say",
-        "Show a short message to the user on screen.",
+        "Show the complete written answer to the user on screen.",
         {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
     ),
     ToolSpec(
@@ -128,6 +130,7 @@ REF = re.compile(r'(?:(?<=^)|(?<=[\s(,]))@(?:"([^"]+)"|\'([^\']+)\'|(t\d+)\b)')
 REF_VERBS = POINTER | {"point"}
 RAW_TOLERANCE_PX = 16
 MAX_LIVE_REFS = 32
+MAX_LIVE_TEXT_CHARS = 12_000
 LIVE_REF_TTL_S = 15.0
 REF_PATCH_RADIUS = 24
 # 1.5 seconds of mono 24 kHz PCM16: do not feed delayed/partial instructions.
@@ -324,6 +327,8 @@ class LiveAgent:
         self.last_act_t: float | None = None
         self.agent_text = ""
         self.user_text = ""
+        self.last_final_text = ""
+        self.last_say_text = ""
         self.closed = False
         # Full-duplex models (gemini-live-duplex-1) send no `interrupted` and
         # cancel no tool calls: the agent does both when the user talks.
@@ -549,6 +554,8 @@ class LiveAgent:
                     self._cancelled_calls.add(cid_str)
                     task.cancel()
         elif ev.kind == "transcript_in":
+            if ev.final and ev.text.strip():
+                self.last_final_text = self.last_say_text = ""
             self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
@@ -557,8 +564,8 @@ class LiveAgent:
         elif ev.kind == "transcript_out":
             if self.heard_stop:
                 return
-            self.agent_text += ev.text
-            await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
+            self.agent_text = (self.agent_text + ev.text)[:MAX_LIVE_TEXT_CHARS]
+            await s.emit("live.transcript", role="agent", text=self.agent_text, final=False)
         elif ev.kind == "audio_out":
             if self.speak and not self.heard_stop:
                 now = s.clock.now()
@@ -569,6 +576,7 @@ class LiveAgent:
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
                 self.user_text = ""
+                self.last_final_text = self.last_say_text = ""
                 if self.duplex:
                     self.heard_stop = False
                     await self._barge_in()
@@ -587,9 +595,11 @@ class LiveAgent:
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
-            if self.agent_text.strip():
+            normalized = " ".join(self.agent_text.split()).casefold()
+            if normalized and normalized != self.last_final_text:
+                self.last_final_text = normalized
                 self.trace.append({"t": round(s.clock.now(), 3), "agent": self.agent_text[-200:]})
-                await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=True)
+                await s.emit("live.transcript", role="agent", text=self.agent_text, final=True)
             self.agent_text = ""
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
@@ -896,7 +906,11 @@ class LiveAgent:
             return {"ok": True, "answer": "yes" if p >= 0.5 else "no", "probability": round(p, 2)}
 
     async def tool_say(self, text: str = "") -> dict:
-        await self.s.emit("say", text=text[:300])
+        text = text.strip()[:MAX_LIVE_TEXT_CHARS]
+        normalized = " ".join(text.split()).casefold()
+        if normalized and normalized != self.last_say_text:
+            self.last_say_text = normalized
+            await self.s.emit("say", text=text)
         return {"ok": True}
 
     async def tool_task(self, op: str = "status", text: str = "") -> dict:

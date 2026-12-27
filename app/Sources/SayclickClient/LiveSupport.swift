@@ -10,7 +10,7 @@ extension AXNode: ContextNode {}
 /// "the second result") against these before it pays for a grounding model.
 public enum AXSearch {
     static let roles: Set<String> = AXNode.textRoles.union(AXNode.pressRoles).union([
-        "AXStaticText", "AXCell", "AXRow", "AXImage", "AXLink", "AXDisclosureTriangle",
+        "AXStaticText", "AXCell", "AXRow", "AXImage", "AXLink", "AXDisclosureTriangle", "AXTab", "AXTabButton",
     ])
 
     /// The app AX may read. With a target set, only that target: the process

@@ -128,6 +128,7 @@ struct OnboardingView: View {
     var primaryTitle: String {
         switch flow.step {
         case .share: return "I understand"
+        case .permissions where grantedCount < 3: return "Continue without all permissions"
         case .practice: return "Done"
         default: return "Continue"
         }
@@ -389,7 +390,7 @@ struct OnboardingView: View {
 
     static let permissionInfo = [
         PermissionInfo(icon: "hand.tap.fill", name: ControlPermission.name(),
-                       why: "Press buttons and type for you. Stops the moment you touch the mouse.", pane: "Privacy_Accessibility"),
+                       why: "Recognize tabs, buttons and fields, and control apps. Required even for screen guidance.", pane: "Privacy_Accessibility"),
         PermissionInfo(icon: "rectangle.dashed.badge.record", name: "Screen Recording",
                        why: "See your screen, so it knows where to click.", pane: "Privacy_ScreenCapture"),
         PermissionInfo(icon: "mic.fill", name: "Microphone",
@@ -408,7 +409,7 @@ struct OnboardingView: View {
             }
         }
         if grantedCount < 3 {
-            Text("Not now? Continue, and turn them on later in Settings > Privacy. If macOS asks to quit and reopen, setup comes back here.")
+            Text("For working Live mode, enable all three permissions. In System Settings > Privacy & Security, turn on Sayclick (add Sayclick.app if it is missing). Return here to recheck. If macOS asks to quit and reopen, setup resumes here.")
                 .font(.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
         }
     }

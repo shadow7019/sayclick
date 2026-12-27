@@ -1561,3 +1561,39 @@ def test_live_start_error_hides_proxy_passwords_with_slash_or_at(monkeypatch, ca
     for text in (shown, log):
         assert "InvalidProxy" in text and "127.0.0.1:9" in text
         assert "Pr0xy" not in text and "S3cret" not in text, text
+
+
+def test_named_browser_tab_does_not_match_page_link_or_unrelated_tab():
+    link = dict(role="AXLink", label="Gmail", x=0, y=50, w=60, h=20)
+    unrelated = dict(role="AXTab", title="Google Drive", x=10, y=10, w=80, h=20)
+    gmail = dict(role="AXTabButton", title="Inbox (2) - Gmail", x=90, y=10, w=100, h=20)
+    assert match_ax("Gmail browser tab", [link, unrelated, gmail])[0] == gmail
+    assert match_ax("Gmail tab", [link, unrelated]) is None
+    assert match_ax("Gmail tab", [gmail, dict(gmail, x=200)]) is None
+    assert match_ax("Gmail tab", [dict(gmail, enabled=False)]) is None
+    assert match_ax("second tab", [unrelated, gmail])[0] == gmail
+
+
+def test_live_full_answers_and_duplicate_final_messages():
+    async def run():
+        s = Session(Config(provider="fake:scripted", decider="local", grounder=""), ws=AsyncMock())
+        agent = LiveAgent(s, FakeLiveBackend(), None, None)
+        answer = "Detailed explanation: " + ("example " * 100)
+        try:
+            for _ in range(2):
+                await agent._on_event(LiveEvent("transcript_out", text=answer))
+                await agent._on_event(LiveEvent("turn_complete"))
+                await agent.tool_say(answer)
+            await agent._on_event(LiveEvent("activity", active=True))
+            await agent._on_event(LiveEvent("transcript_out", text=answer))
+            await agent._on_event(LiveEvent("turn_complete"))
+            await agent.tool_say(answer)
+        finally:
+            await s.close()
+        events = [json.loads(c.args[0]) for c in s.ws.send.await_args_list]
+        finals = [e["data"]["text"] for e in events if e["type"] == "live.transcript" and e["data"].get("final")]
+        written = [e["data"]["text"] for e in events if e["type"] == "say"]
+        assert finals == [answer, answer]
+        assert written == [answer.strip(), answer.strip()]
+
+    asyncio.run(run())
