@@ -14,13 +14,9 @@
 
 <p align="center"><b>Say it. It clicks.</b></p>
 
-<p align="center">
-  <img src="assets/sayclick-hook-talk-small.gif" alt="Sayclick in motion: you say what you want, and the Sayclick companion flies to the right spot on screen and does it." width="420">
-</p>
-
 Sayclick is a voice and screen agent for Mac (macOS 14 or later, Apple silicon; Intel Macs are on the roadmap) that works with any model: OpenAI, Anthropic, Google Gemini, OpenRouter, NVIDIA NIM or a model running on your own machine. It streams your screen and your voice, starts acting while you are still talking, and hands quick judgments to a fast decision model so the big model only plans.
 
-> Sayclick is a fork of Freefall by Walid Boulanouar (MIT). It checks its own work: actions are verified before they are reported as done.
+> Sayclick checks its own work: actions are verified before they are reported as done.
 
 ## Sayclick in six lines
 
