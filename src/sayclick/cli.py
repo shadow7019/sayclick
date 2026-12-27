@@ -1607,7 +1607,9 @@ def build_parser() -> argparse.ArgumentParser:
         "SAYCLICK_DECIDER / SAYCLICK_STT or --decider / --stt), never just because its key is set",
     )
     serve.set_defaults(func=cmd_serve)
-    vision = sub.add_parser("vision-check", help="check model grounding with two generated images (no screen capture or actions)")
+    vision = sub.add_parser(
+        "vision-check", help="check model grounding with two generated images (no screen capture or actions)"
+    )
     vision.add_argument("--provider", help="exact vendor:model to test; default is the configured planner")
     vision.add_argument("--config", help="TOML config path")
     vision.set_defaults(func=cmd_vision_check)
@@ -1941,9 +1943,15 @@ def cmd_vision_check(args):
         # No request text or screen data exists in this probe. Scrub vendor errors.
         print(f"Vision check failed: {error_text(exc, limit=220)}", flush=True)
         return 1
-    print(f"Vision targets: {correct}/{total} correct in {elapsed:.1f}s. "
-          + ("Synthetic check passed; real desktop performance is not guaranteed."
-             if correct == total else "Model grounding was not reliable in this check."), flush=True)
+    print(
+        f"Vision targets: {correct}/{total} correct in {elapsed:.1f}s. "
+        + (
+            "Synthetic check passed; real desktop performance is not guaranteed."
+            if correct == total
+            else "Model grounding was not reliable in this check."
+        ),
+        flush=True,
+    )
     return 0 if correct == total else 1
 
 

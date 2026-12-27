@@ -19,9 +19,9 @@ adds what NIM itself needs:
 
 from __future__ import annotations
 
-from typing import AsyncIterator, Sequence
+from typing import Sequence
 
-from .base import Frame, Message, ProviderError, ToolSpec
+from .base import Frame, Message, ProviderError
 from .openai_compatible import OpenAICompatibleProvider
 
 

@@ -424,7 +424,7 @@ struct PopoverView: View {
 /// A user-opened reading window, independent of the compact command popover.
 struct ExpandedAnswerView: View {
     @ObservedObject var state: AppState
-    @State private var showConversation = false
+    @ViewState private var showConversation = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
