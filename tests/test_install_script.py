@@ -226,15 +226,17 @@ def test_missing_release_fails(tmp_path):
 def stub_mac_tools(tmp_path: Path) -> Path:
     """Fake sw_vers/hdiutil/xcode-select/git/make so the macOS path runs anywhere.
 
-    The git stub creates the clone destination; the make stub creates a tiny
-    app/build/Sayclick.app inside it, like a real `make app` would."""
+    The git stub answers a clone by creating the destination's .git and
+    answers everything else (a pull in an existing checkout) with success;
+    the make stub creates a tiny app/build/Sayclick.app inside the checkout,
+    like a real `make app` would."""
     fakebin = tmp_path / "fakebin"
     fakebin.mkdir(exist_ok=True)
     stubs = {
         "sw_vers": "#!/bin/sh\necho 14.0\n",
         "hdiutil": "#!/bin/sh\nexit 0\n",
         "xcode-select": "#!/bin/sh\necho /Library/Developer/CommandLineTools\n",
-        "git": '#!/bin/sh\nfor last; do :; done\nmkdir -p "$last/.git"\n',
+        "git": '#!/bin/sh\nif [ "$1" = clone ]; then for last; do :; done; mkdir -p "$last/.git"; fi\nexit 0\n',
         "make": "#!/bin/sh\nmkdir -p app/build/Sayclick.app/Contents\ntouch app/build/Sayclick.app/Contents/built-from-source\n",
     }
     for name, body in stubs.items():
@@ -249,6 +251,11 @@ def test_missing_release_falls_back_to_source_build_on_macos(tmp_path):
     release.mkdir()
     dest = tmp_path / "Apps"
     fakebin = stub_mac_tools(tmp_path)
+    # An existing checkout: the script updates it (a failed update is
+    # tolerated) and builds what is there, so the flow never depends on
+    # `git clone` reaching the network — even where the real git runs.
+    src = tmp_path / "src"
+    (src / ".git").mkdir(parents=True)
     r = run(
         tmp_path,
         release,

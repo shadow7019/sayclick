@@ -1027,7 +1027,8 @@ import Testing
         m.advance(pointer: .zero, now: t)  // an hour later it is still waiting
         #expect(answers.isEmpty && m.confirm != nil)
         m.answerConfirm(true, source: .click)
-        #expect(answers == [("w1", true)])
+        // Array == does not take tuples: compare the one pair field by field.
+        #expect(answers.count == 1 && answers[0].0 == "w1" && answers[0].1 == true)
     }
 
     @Test func leavingTheWaitingStateAnswersNoOnce() {
