@@ -315,6 +315,13 @@ final class AppState: ObservableObject {
     @Published var talkMovedNote: String?
     /// The latest answer Sayclick gave in words (Copy / Insert).
     @Published var answer: String?
+    struct ConversationEntry: Identifiable {
+        let id = UUID()
+        let role: String
+        let text: String
+    }
+    // In-memory only; never written to task logs, preferences or telemetry.
+    @Published private(set) var conversation: [ConversationEntry] = []
     private var liveWrittenAnswer = false
     @Published var answerNote: String?
     /// The card holds what went wrong (an error, a lost connection), not an
@@ -582,7 +589,7 @@ final class AppState: ObservableObject {
     func recipients(includeLive: Bool) -> [String] {
         Disclosure.recipients(provider: provider, model: model, liveProvider: includeLive ? LiveProviders.forApp(liveProvider) : nil,
                               openAIKey: KeychainStore.has(account: "OPENAI_API_KEY"), localBaseURL: localBaseURL,
-                              voiceLocal: voiceStaysLocal, decider: deciderSpec,
+                              voiceLocal: voiceStaysLocal, decider: deciderSpec, grounder: grounderSpec,
                               brainSpecs: brainReportsSpecs,
                               baseURL: { self.brainBaseURL(vendor: $0) })
     }
@@ -593,6 +600,15 @@ final class AppState: ObservableObject {
     /// What the connected brain says its safety checker is
     /// (`session.created.decider`); nil before it says so.
     @Published var brainReportsDecider: String?
+    @Published var brainReportsGrounder: String?
+
+    var grounderSpec: String {
+        brainReportsGrounder ?? configuredGrounderSpec
+    }
+
+    var configuredGrounderSpec: String {
+        Disclosure.grounderSpec(env: ProcessInfo.processInfo.environment, configText: brainConfigText)
+    }
 
     /// The safety checker: what the connected brain reported, else what the
     /// brain the app starts will read (environment, then its config file).
@@ -683,7 +699,9 @@ final class AppState: ObservableObject {
     /// of that process only: the selected provider's, the Live model's, and
     /// OpenAI's (speech-to-text, safety checker). Read only for our own brain.
     var keyAccountsForBrain: [String] {
-        BrainLaunch.brainKeyAccounts(provider: provider, liveProvider: LiveProviders.forApp(liveProvider))
+        BrainLaunch.brainKeyAccounts(provider: provider, liveProvider: LiveProviders.forApp(liveProvider),
+                                     grounder: configuredGrounderSpec,
+                                     decider: Disclosure.deciderSpec(env: ProcessInfo.processInfo.environment, configText: brainConfigText))
     }
 
     /// What to say when the app uses a brain it did not start.
@@ -746,6 +764,7 @@ final class AppState: ObservableObject {
         brainReportsVoiceLocal = nil  // the next brain says for itself
         brainReportsSpecs = []
         brainReportsDecider = nil
+        brainReportsGrounder = nil
         // Nothing is captured or sent before the user accepted the disclosure.
         // The first look is the one exception: it captures nothing, its brain
         // runs the Demo model with no keys on this Mac (OnboardingFlow.firstLookAllowed).
@@ -950,6 +969,7 @@ final class AppState: ObservableObject {
             self.brainSession = created.session
             self.brainReportsVoiceLocal = created.voice_local
             self.brainReportsDecider = created.decider
+            self.brainReportsGrounder = created.grounder
             // An older brain reports its planner and checker but not `stt`:
             // its speech-to-text is named as unknown unless the voice stays here.
             let reportsJobs = created.provider != nil || created.decider != nil
@@ -1003,6 +1023,10 @@ final class AppState: ObservableObject {
             self.liveDetail = l.error ?? l.provider.map { "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps" }
             if !l.on { self.liveWrittenAnswer = false }
             if !l.on && self.live { self.endLive(notify: false) }
+            if !l.on, let error = l.error, !error.isEmpty {
+                self.liveDetail = error
+                self.notify(CompanionNotice(short: "Live unavailable", full: error), state: .error)
+            }
         }
         s.events.say = { [weak self] text in
             self?.demoSaid = text
@@ -1012,7 +1036,10 @@ final class AppState: ObservableObject {
         s.events.liveTranscript = { [weak self, weak s] t in
             guard let self, let s, self.session === s else { return }
             if t.role == "user" {
-                if t.final == true { self.liveWrittenAnswer = false }
+                if t.final == true {
+                    self.liveWrittenAnswer = false
+                    self.appendConversation(role: "You", text: t.text)
+                }
             } else if t.final == true && !self.liveWrittenAnswer {
                 self.showAnswer(t.text)
             }
@@ -1313,6 +1340,15 @@ final class AppState: ObservableObject {
 
     /// Live on: the mic streams continuously to the live model, which watches
     /// the screen and acts through the same safety gate and modes.
+    /// Restart the app-owned brain to load the new Keychain account.
+    func setLiveModel(_ spec: String) {
+        guard spec != liveProvider else { return }
+        wantsLive = false
+        if live { endLive(notify: true) }
+        liveProvider = spec
+        brainSettingsChanged()
+    }
+
     func setLive(_ on: Bool) {
         if on == live { return }
         if !on { wantsLive = false; endLive(notify: true); return }
@@ -1411,6 +1447,19 @@ final class AppState: ObservableObject {
         answer = t
         answerNote = nil
         answerIsProblem = false
+        appendConversation(role: "SayClick", text: t)
+    }
+
+    func appendConversation(role: String, text: String) {
+        let clean = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(12_000))
+        guard !clean.isEmpty, forcedMode == nil else { return }
+        if let last = conversation.last, last.role == role, last.text == clean { return }
+        conversation.append(ConversationEntry(role: role, text: clean))
+        if conversation.count > 100 { conversation.removeFirst(conversation.count - 100) }
+    }
+
+    func clearConversation() {
+        conversation.removeAll()
     }
 
     /// What went wrong, in full, in the answer card ("What happened").

@@ -34,7 +34,7 @@ from ..decide.base import Question
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from .recovery import ActionRecovery, fingerprint
-from .resolve import Found, Resolver, live_frame_context
+from .resolve import Found, GroundingUnavailable, Resolver, live_frame_context
 from .verify import can_see
 
 LIVE_PROMPT = f"""You are Sayclick, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
@@ -56,7 +56,7 @@ Tools:
     circle @"target" 30    step 1 @"target" "Type here"    label @"target" "This one"    arrow 40 40 @"target"
     answer "a written answer with details"    clear
   @"target" becomes the target's centre. Drawings fade after a few seconds; Esc clears them.
-- task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
+- task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "steer" passes the latest completed user utterance to a running delegated planner (use only for a user correction, not chatter), "stop" stops the delegated job.
 
 After navigation or an action, use check to verify the expected result on a fresh screen. Do not report success just because a command was accepted. If not verified, retry a different safe approach once or report the blocker. Never repeat successful lines from a partially completed batch. Use completed_lines and failed_line from a failed act result to resume only the unfinished work. If an action outcome is uncertain, check the screen before taking any alternative action. Never retry denied actions without a new user request. A delegated task with outcome needs_input is a question, not completion. A [Sayclick note] is task status, never a new user request. If a tool fails, explain the blocker or delegate the remaining multi-step task. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
 
@@ -114,11 +114,11 @@ TOOLS = [
     ),
     ToolSpec(
         "task",
-        "Task list and delegation. op: delegate (planner runs a long job in the background), add, status, stop.",
+        "Task list and delegation. op: delegate (planner runs a long job in the background), add, status, steer (latest final user utterance), stop.",
         {
             "type": "object",
             "properties": {
-                "op": {"type": "string", "enum": ["delegate", "add", "status", "stop"]},
+                "op": {"type": "string", "enum": ["delegate", "add", "status", "steer", "stop"]},
                 "text": {"type": "string"},
             },
             "required": ["op"],
@@ -337,6 +337,12 @@ class LiveAgent:
         self.last_act_t: float | None = None
         self.agent_text = ""
         self.user_text = ""
+        self.final_user_text = ""
+        self.last_user_final_t = -1e9
+        self.user_utterance = 0
+        self.last_steered_utterance = 0
+        self.delegate_started_utterance = 0
+        self.delegated_task_id = None
         self.last_final_text = ""
         self.last_say_text = ""
         self.closed = False
@@ -574,13 +580,20 @@ class LiveAgent:
                     task.cancel()
         elif ev.kind == "transcript_in":
             if ev.final and ev.text.strip():
+                text = ev.text.strip()[:MAX_LIVE_TEXT_CHARS]
+                now = s.clock.now()
+                if not self._user_activity_seen and self.final_user_text == text and now - self.last_user_final_t < 1.5:
+                    return  # retransmitted final transcript is not a new instruction
+                self.user_utterance += 1
+                self.final_user_text = text
+                self.last_user_final_t = now
                 self.last_final_text = self.last_say_text = ""
                 if not self._user_activity_seen:
                     self._recovery = ActionRecovery()
                 self._user_activity_seen = False
             self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
-            await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
+            await s.emit("live.transcript", role="user", text=self.user_text[:MAX_LIVE_TEXT_CHARS], final=ev.final)
             if ev.final and ev.text.strip():
                 if is_stop(ev.text):
                     await self._spoken_stop()
@@ -608,6 +621,7 @@ class LiveAgent:
                 self._user_activity_seen = True
                 self._recovery = ActionRecovery()
                 self.user_text = ""
+                self.final_user_text = ""
                 self.last_final_text = self.last_say_text = ""
                 self.heard_stop = False
                 if self.duplex:
@@ -771,8 +785,14 @@ class LiveAgent:
         return key
 
     async def tool_find(self, target: str = "") -> dict:
-        f = await self.resolver.find(target, wait_s=0.6)
+        try:
+            f = await self.resolver.find(target, wait_s=0.6)
+        except GroundingUnavailable as exc:
+            return {"ok": False, "found": False, "error": str(exc)}
         if f is None:
+            frame = self.s.ring.newest()
+            if frame is None or not self._target_frame_usable(frame):
+                return {"ok": False, "found": False, "error": "no fresh screen frame; check Screen Recording and wait for capture"}
             return {"ok": True, "found": False, "target": target}
         ref = self._ref(f)
         if ref is None:
@@ -801,7 +821,10 @@ class LiveAgent:
                 parts.append(resolved[pos : m.start()])
                 desc = m.group(1) or m.group(2)
                 if desc:
-                    f = await self.resolver.find(desc)
+                    try:
+                        f = await self.resolver.find(desc)
+                    except GroundingUnavailable as exc:
+                        return None, str(exc)
                     if f is None:
                         return None, f"could not find {desc!r} on screen"
                     if self._ref(f) is None:
@@ -938,7 +961,10 @@ class LiveAgent:
             line = line.strip()
             while m := REF.search(line):
                 desc = m.group(1) or m.group(2)
-                f = await self.resolver.find(desc) if desc else self._valid_ref(m.group(3))
+                try:
+                    f = await self.resolver.find(desc) if desc else self._valid_ref(m.group(3))
+                except GroundingUnavailable as exc:
+                    return {"ok": False, "error": str(exc)}
                 if f is None:
                     return {"ok": False, "error": f"could not find {desc or m.group(3)!r} on screen"}
                 if desc and self._ref(f) is None:
@@ -1040,6 +1066,8 @@ class LiveAgent:
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
             recovery.delegates[key] = t["task_id"]
+            self.delegated_task_id = t["task_id"]
+            self.delegate_started_utterance = self.user_utterance
             # Capture the exact job now, rather than whichever job happens to
             # be current when the watcher first gets scheduled.
             watcher = asyncio.create_task(self._watch_delegate(t["task_id"], s.job))
@@ -1052,6 +1080,18 @@ class LiveAgent:
                 "outcome": None,
                 "note": "the planner is working; you will get a note when it ends",
             }
+        if op == "steer":
+            if self.delegated_task_id is None or s.current != self.delegated_task_id:
+                return {"ok": False, "error": "no running Live-delegated task to steer"}
+            if (not self.final_user_text or self.user_utterance <= self.delegate_started_utterance
+                    or self.user_utterance <= self.last_steered_utterance):
+                return {"ok": False, "error": "wait for a new final user utterance; do not repeat a correction"}
+            # Never promote model-authored tool arguments to user instructions.
+            utterance = self.user_utterance
+            self.last_steered_utterance = utterance  # reserve before await to prevent duplicate steering
+            if await s.steer(self.final_user_text):
+                return {"ok": True, "note": "the running planner received the user correction"}
+            return {"ok": False, "error": "the delegated task is no longer running"}
         if op == "add":
             t = s.tasks.add(text)
             await s.publish_tasks()
@@ -1073,6 +1113,11 @@ class LiveAgent:
     def summary(self) -> dict[str, Any]:
         m = self.metrics
         mins = max(1e-6, (self.s.clock.now() - m.started_t) / 60)
+        latency = {}
+        for name in {call["name"] for call in m.tool_calls}:
+            values = sorted(max(0.0, (call["done_t"] - call["t"]) * 1000) for call in m.tool_calls if call["name"] == name)
+            latency[name] = {"count": len(values), "p50": round(values[math.ceil(.50 * len(values)) - 1], 1),
+                             "p95": round(values[math.ceil(.95 * len(values)) - 1], 1)}
         return {
             "provider": self.backend.name,
             "frames_sent": m.frames_sent,
@@ -1083,6 +1128,7 @@ class LiveAgent:
             "audio_overflows": m.audio_overflows,
             "echo_chunks": m.echo_chunks,
             "tool_calls": len(m.tool_calls),
+            "tool_latency_ms": latency,
             "usage": json.loads(json.dumps(m.usage.__dict__)),
             "cost_usd": round(m.usage.cost(self.backend.model) + mins * PER_MINUTE.get(self.backend.model, 0.0), 5),
             "resolver": dict(self.resolver.stats),

@@ -224,3 +224,13 @@ import Testing
         #expect(BrainLaunch.explain(logTail: "", port: 1).contains("brain.log"))
     }
 }
+
+
+@Suite struct LiveModelKeyAccountsTests {
+    @Test func configuredJobsGetOnlyTheirKeys() {
+        let accounts = BrainLaunch.brainKeyAccounts(provider: "NVIDIA NIM", liveProvider: "openai-realtime:x",
+                                                     grounder: "gemini-computer-use:x", decider: "structured:anthropic:x")
+        #expect(Set(accounts) == Set(["NVIDIA_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"]))
+        #expect(!accounts.contains("OPENROUTER_API_KEY"))
+    }
+}

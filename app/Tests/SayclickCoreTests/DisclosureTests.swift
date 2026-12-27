@@ -348,3 +348,23 @@ import Testing
             == "http://a/v1")
     }
 }
+
+
+@Suite struct LiveGrounderDisclosureTests {
+    @Test func nvidiaAndLiveGrounderAreDisclosed() {
+        #expect(Disclosure.recipient(spec: "nim:nvidia/example") == "NVIDIA")
+        let recipients = Disclosure.recipients(provider: "NVIDIA NIM", liveProvider: "openai-realtime:model",
+                                                openAIKey: false, grounder: "gemini-computer-use:model")
+        #expect(recipients.contains("NVIDIA"))
+        #expect(recipients.contains("Google"))
+        #expect(recipients.contains("OpenAI"))
+        let noLive = Disclosure.recipients(provider: "NVIDIA NIM", liveProvider: nil, openAIKey: false,
+                                           grounder: "gemini-computer-use:model")
+        #expect(!noLive.contains("Google"))
+    }
+
+    @Test func explicitAxOnlyIsPreserved() {
+        #expect(Disclosure.grounderSpec(env: [:], configText: "grounder = \"\"") == "")
+        #expect(Disclosure.grounderSpec(env: ["SAYCLICK_GROUNDER": ""], configText: nil) == "")
+    }
+}

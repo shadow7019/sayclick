@@ -344,6 +344,9 @@ pub struct SessionCreated {
     pub provider: Option<String>,
     #[serde(default)]
     pub decider: Option<String>,
+    /// Live screenshot grounder; empty means AX only. Absent from older brains.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grounder: Option<String>,
     /// The brain's speech-to-text spec. Absent from older brains.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stt: Option<String>,

@@ -73,3 +73,14 @@ Reported on Mac with Gemini and NVIDIA keys: Gmail/Safari targets not recognized
 
 ## Current evidence
 The first development commit is present on GitHub; main was unchanged at verification. Native Swift compilation, full regression execution, model API tests, real Mac interaction and direct Skydive parity remain unverified. Update this checklist only when the stated evidence exists.
+
+
+## Final code-side follow-up (native acceptance still open)
+
+- [x] Separate safety and visual outcome checking. Offline/text-only checkers cannot verify screenshots; same-recipient Gemini/NIM fallback and synthetic visual predicate diagnostic added. Nine isolated checks passed in the prior batch.
+- [x] Harden deterministic AX matching: Unicode terms, complete named matches, role constraints and ambiguity fallback rather than arbitrary clicks. Distinguish a provider timeout, unavailable configured grounder or invalid vision reply from a legitimate target miss.
+- [x] Add a Live-model field and configured grounder/safety model visibility to Settings, Keychain routing for the configured jobs, NVIDIA key-check route, an explicit saved-key connection check (no desktop data), and Live grounder recipient disclosure. Surface backend startup failures in the answer card. Settings also provides an explicit permission recheck and prompts for Accessibility after the user clicks Open. Native Swift validation remains pending.
+- [x] Add expandable, bounded in-memory conversation history with full agent responses, final Live user transcripts and a clear control. No new persistent conversation store.
+- [x] Allow Live to steer its active delegated task with a new final user utterance only; preserve safety checks and reject duplicate steering. Add per-tool p50/p95 latency summaries (no real latency measurements yet). Ten focused isolated checks passed in this batch (four new tests and six baseline AX examples; fixture dependencies, not a full regression suite).
+- [ ] Verify model listings and exact chosen model access using the user's on-device credentials, then run the synthetic vision checks and the same-Mac native acceptance tasks. Native macOS build, permissions, real screen/mic, acoustic echo, provider quotas and cross-app task success remain unverified.
+- [ ] Review full safety and release gates before merging. The user requested focused sandbox checks only, not a full regression run.

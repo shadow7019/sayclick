@@ -25,6 +25,7 @@ struct SettingsView: View {
     @StateObject var mic = MicrophonePermission()
     @StateObject var appNotes = AppNotesModel()
     @ViewState var reportNote: String?
+    @ViewState var permissionSnapshot: InputReadiness.Permissions?
     @ViewState var noteApp = ""
     @ViewState var noteText = ""
     /// The app whose notes Remove is about to delete (asks first).
@@ -221,20 +222,54 @@ struct SettingsView: View {
 
     @ViewState var keyDraft = KeychainDraft()
     @ViewState var keyAccount = "OPENAI_API_KEY"
+    @ViewState var liveModelDraft = ""
+    @ViewState var checkedKeyMessage: String?
+    @ViewState var checkingKey = false
+
+    private var validLiveModelDraft: Bool {
+        let spec = liveModelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = spec.split(separator: ":", maxSplits: 1)
+        return parts.count == 2 && !parts[1].isEmpty && LiveProviders.forApp(spec) == spec
+    }
 
     var models: some View {
         Form {
             brainSection
+            Section(header: FormHeader("Live and grounding")) {
+                HStack {
+                    TextField("vendor:model", text: $liveModelDraft).font(T.mono).textFieldStyle(.roundedBorder)
+                    Button("Apply") { state.setLiveModel(liveModelDraft.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                        .disabled(!validLiveModelDraft || state.current != nil || state.live)
+                }
+                Text("Use a Gemini Live or OpenAI Realtime model. Apply restarts the local brain; stop Live and active tasks first. NVIDIA NIM is a planner or vision model, not a Live voice provider.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+                LabeledContent("Screenshot grounder") {
+                    Text(state.grounderSpec.isEmpty ? "Accessibility only" : state.grounderSpec).font(T.mono).textSelection(.enabled)
+                }
+                LabeledContent("Safety checker") {
+                    Text(state.deciderSpec ?? "Brain default").font(T.mono).textSelection(.enabled)
+                }
+                Text("Grounding and safety models are read from the brain configuration. A saved key alone does not establish model vision capability.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+                if let error = state.liveDetail, !state.live {
+                    Text(error).font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
+                }
+            }
             Section(header: FormHeader("API keys")) {
                 Picker("Key", selection: $keyAccount) {
                     ForEach(BrainLaunch.keyAccounts, id: \.self) { Text($0).font(T.mono) }
                 }
                 .onChange(of: keyAccount) { _, _ in
                     keyDraft = KeychainDraft()
+                    checkedKeyMessage = nil
                 }
                 if KeychainStore.has(account: keyAccount) && !keyDraft.replacing {
                     LabeledContent("Saved in Keychain") {
-                        Button("Replace") { keyDraft.beginReplacement() }
+                        HStack {
+                            Button(checkingKey ? "Checking…" : "Check connection") { checkStoredKey() }
+                                .disabled(checkingKey)
+                            Button("Replace") { keyDraft.beginReplacement(); checkedKeyMessage = nil }
+                        }
                     }
                 } else {
                     HStack {
@@ -246,20 +281,42 @@ struct SettingsView: View {
                         }.disabled(!keyDraft.canSave)
                     }
                 }
+                if let message = checkedKeyMessage {
+                    Text(message).font(T.callout).foregroundStyle(P.ink2)
+                }
                 if keyDraft.saveFailed { Text("Could not save to Keychain. Try again.").foregroundStyle(.red) }
                 if state.provider == "NVIDIA NIM" || state.provider == "OpenRouter" {
                     Text("The planner key does not enable native realtime speech. Live voice uses its separately selected provider.")
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
-                Text("Keys stay in your login Keychain. Sayclick hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
+                Text("Keys stay in your login Keychain. Sayclick hands keys for the selected planner, Live, configured grounder and safety checker only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
         }
         .onAppear {
+            liveModelDraft = state.liveProvider
             if let account = BrainLaunch.provider(named: state.provider).keyAccount { keyAccount = account }
         }
         .onChange(of: state.provider) { _, provider in
             if let account = BrainLaunch.provider(named: provider).keyAccount { keyAccount = account }
+        }
+    }
+
+    /// An explicit, key-only request; never a screenshot or microphone test.
+    func checkStoredKey() {
+        let account = keyAccount
+        guard let chosen = BrainLaunch.providers.first(where: { $0.keyAccount == account }),
+              let key = KeychainStore.read(account: account), !checkingKey else { return }
+        checkingKey = true
+        checkedKeyMessage = nil
+        Task { @MainActor in
+            let base = KeyCheck.vendor(provider: chosen.name).flatMap { state.brainBaseURL(vendor: $0) }
+            let cleartext = ProcessInfo.processInfo.environment["SAYCLICK_ALLOW_CLEARTEXT_BASE_URL"] == "1"
+            let verdict = await KeyCheck.check(provider: chosen.name, key: key, baseURL: base, allowCleartext: cleartext,
+                                               send: OnboardingView.send)
+            checkingKey = false
+            guard keyAccount == account else { return }
+            checkedKeyMessage = verdict == .valid ? "Key accepted by the endpoint. Model vision and Live availability are not tested." : verdict.message
         }
     }
 
@@ -302,13 +359,15 @@ struct SettingsView: View {
             memorySection
             appNotesSection
             Section(header: FormHeader("Permissions")) {
-                let granted = state.currentPermissions()
+                let granted = permissionSnapshot ?? state.currentPermissions()
                 permissionRow("Screen Recording", granted.screenRecordingWorks) {
                     PermissionsModel.open("Privacy_ScreenCapture")
                 }
                 permissionRow(ControlPermission.name(), granted.accessibility) {
+                    _ = AXPermission.check(prompt: true)
                     PermissionsModel.open("Privacy_Accessibility")
                 }
+                Button("Recheck permissions") { permissionSnapshot = state.currentPermissions(); mic.refresh() }
                 if let note = ControlPermission.note() {
                     Text(note).font(T.callout).foregroundStyle(P.ink2)
                 }
@@ -320,8 +379,9 @@ struct SettingsView: View {
                     Task { await mic.resolve { PermissionsModel.open("Privacy_Microphone") } }
                 }
                 .disabled(mic.requesting)
-                .onAppear { mic.refresh() }
+                .onAppear { permissionSnapshot = state.currentPermissions(); mic.refresh() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    permissionSnapshot = state.currentPermissions()
                     mic.refresh()
                 }
             }

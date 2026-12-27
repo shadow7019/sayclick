@@ -539,6 +539,7 @@ class Session:
             brain="sayclick/0.2",
             provider=self.cfg.provider,
             decider=self.cfg.decider,
+            grounder=self.cfg.grounder,
             # The app names every company these send data to in its disclosure,
             # including for a brain it did not start (public #1250).
             stt=self.cfg.stt,
@@ -1606,15 +1607,17 @@ class Session:
             try:
                 backend = make_backend(candidate, cfg, silence_ms=cfg.live_silence_ms, speak=speak)
                 grounder = None
+                grounder_error = None
                 if cfg.grounder:
                     try:
                         grounder = ProviderGrounder(cfg.grounder, cfg)
                     except Exception:
-                        grounder = None
+                        grounder_error = "configured vision grounder is unavailable; check its model and configuration"
                 ax = self.ax_query if "ax.query" in self.capabilities else None
                 decider = get_decider(cfg.decider, cfg)
                 elements = self.elements if self.target_app and not self.local else None
                 resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
+                resolver.grounder_error = grounder_error
                 verifier = choose_verifier(decider, cfg, candidate, grounder)
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak, visual_verifier=verifier)
                 resolver.context = agent._ref_context

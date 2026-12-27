@@ -501,6 +501,8 @@ public struct SessionCreated: Codable, Equatable, Sendable {
     public var brain: String?
     public var provider: String?
     public var decider: String?
+    /// Screenshot grounding model; empty means AX only, nil is an older brain.
+    public var grounder: String? = nil
     /// The brain's speech-to-text spec. Absent from older brains.
     public var stt: String? = nil
     /// The brain's speech-to-text runs on this Mac (whisper-local). Absent from older brains.

@@ -71,6 +71,23 @@ struct PopoverView: View {
                 Divider().overlay(P.hairline)
                 answerCard(a).padding(14)
             }
+            if !state.conversation.isEmpty {
+                Divider().overlay(P.hairline)
+                DisclosureGroup("Conversation") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(state.conversation) { entry in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(entry.role).font(T.caption).foregroundStyle(P.ink2)
+                                Text(entry.text).font(T.body).foregroundStyle(P.ink)
+                                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Button("Clear conversation") { state.clearConversation() }.buttonStyle(LinkButton())
+                    }
+                    .padding(.top, 8)
+                }.font(T.label).padding(14)
+            }
             if let t = state.current {
                 Divider().overlay(P.hairline)
                 now(t).padding(14)

@@ -34,7 +34,8 @@ fn company(vendor: &str) -> Option<&'static str> {
         "openai" | "openai-responses" | "openai-realtime" | "realtime" | "openai-decisions" | "decisions"
         | "chatgpt" | "codex" => "OpenAI",
         "anthropic" | "claude" => "Anthropic",
-        "gemini" | "google" | "gemini-live" | "gemini-computer-use" => "Google",
+        "gemini" | "google" | "gemini-live" | "gemini-computer-use" | "gemini-decision" => "Google",
+        "nim" | "nvidia" => "NVIDIA",
         "deepseek" => "DeepSeek",
         "dashscope" | "qwen" | "qwen-omni" => "Alibaba Cloud",
         "vercel" => "Vercel",
@@ -48,6 +49,7 @@ fn company(vendor: &str) -> Option<&'static str> {
 fn model_company(model: &str) -> Option<&'static str> {
     let (prefix, _) = model.split_once('/')?;
     Some(match prefix.to_ascii_lowercase().as_str() {
+        "nvidia" => "NVIDIA",
         "google" => "Google",
         "openai" => "OpenAI",
         "anthropic" => "Anthropic",
@@ -218,6 +220,7 @@ mod tests {
             brain: "sayclick/0.2".into(),
             provider: Some(provider.into()),
             decider: Some(decider.into()),
+            grounder: None,
             stt: Some(stt.into()),
             voice_local: Some(voice_local),
             hands_free: None,

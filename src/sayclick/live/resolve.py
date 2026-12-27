@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
 from ..capture.ring import FrameRing
-from ..commands import POINTER, Command, parse_line
+from ..commands import Command, parse_line
 from ..elements import ElementStore, ElementTable
 from ..providers.base import Message
 from ..types import Frame
@@ -43,7 +43,7 @@ ROLE_WORDS: dict[str, set[str]] = {
     "textbox": TEXT_ROLES,
     "searchbox": TEXT_ROLES,
     "bar": TEXT_ROLES,
-    "button": BUTTON_ROLES,
+    "button": {"AXButton", "AXMenuButton", "AXPopUpButton", "AXTabButton"},
     "password": {"AXSecureTextField"},
     "link": {"AXLink"},
     "checkbox": {"AXCheckBox"},
@@ -106,8 +106,8 @@ INTERACTIVE = (
 
 def words(text: str) -> list[str]:
     out = []
-    for w in re.findall(r"[a-z0-9]+", text.lower()):
-        out.append(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
+    for w in re.findall(r"[^\W_]+", text.casefold()):
+        out.append(w[:-1] if w.isascii() and len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
     return out
 
 
@@ -160,12 +160,17 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) ->
         s = 0.6 if roles else 0.0
     else:
         hit = sum(
-            1 for w in target_words if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if len(x) > 2)
+            1 for w in target_words if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if min(len(w), len(x)) >= 4)
         )
-        s = hit / len(target_words)
+        # Partial names cannot justify a deterministic coordinate click.
+        if hit != len(target_words):
+            return 0.0
+        s = 1.0
     role = c.get("role", "")
     if roles:
-        s = s + 0.3 if role in roles else s * 0.5
+        if role not in roles:
+            return 0.0
+        s += 0.3
     if role == "AXStaticText":
         s *= 0.8
     elif role not in INTERACTIVE:
@@ -213,7 +218,13 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
     if ordinal is None:
         # Equal matches: what sits in an open menu, popover, sheet or dialog
         # wins (it is on top; the one behind may be covered), then the higher.
-        s, c = max(scored, key=lambda sc: (sc[0], bool(sc[1].get("layer")), -sc[1].get("y", 0)))
+        tied = [(s, c) for s, c in scored if s >= best - 0.05]
+        layered = [(s, c) for s, c in tied if c.get("layer")]
+        if layered:
+            tied = layered
+        if len(tied) != 1:
+            return None  # require more evidence rather than the first matching coordinate
+        s, c = tied[0]
         return c, s
     # Ordinals: among good matches, keep the most common role (rows of
     # results rather than the heading that also says "results"), then count
@@ -234,6 +245,10 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
     return group[i], best
 
 
+class GroundingUnavailable(RuntimeError):
+    """A safe, user-facing reason a target could not be evaluated."""
+
+
 class ProviderGrounder:
     """Ask a vision model for one `click X Y` line on the newest frame.
 
@@ -248,6 +263,8 @@ class ProviderGrounder:
 
         self.spec = spec
         self.provider = get_provider(spec, config)
+        if getattr(self.provider, "supports_images", True) is False:
+            raise GroundingUnavailable("configured grounder cannot read screenshots")
         self.name = spec
         self.calls = 0
         self.input_tokens = 0
@@ -277,15 +294,21 @@ class ProviderGrounder:
         t = getattr(self.provider, "timing", None)
         self.input_tokens += getattr(t, "input_tokens", 0) or 0
         self.output_tokens += getattr(t, "output_tokens", 0) or 0
-        for line in text.splitlines():
+        points = []
+        lines = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("```")]
+        if len(lines) == 1 and re.fullmatch(r'say\s+["\']not found["\']', lines[0], re.I):
+            return None
+        for line in lines:
             if grid:
                 p = parse_line(line, width=GRID + 1, height=GRID + 1)
                 p = grid_to_frame(p, frame.width, frame.height) if isinstance(p, Command) else p
             else:
                 p = parse_line(line, width=frame.width, height=frame.height)
-            if isinstance(p, Command) and p.verb in POINTER and "x" in p.args:
-                return int(p.args["x"]), int(p.args["y"])
-        return None
+            if isinstance(p, Command) and p.verb == "click" and "x" in p.args:
+                points.append((int(p.args["x"]), int(p.args["y"])))
+        if len(lines) == 1 and len(points) == 1:
+            return points[0]
+        raise GroundingUnavailable("vision grounder returned no single usable target; check model compatibility")
 
 
 AxQuery = Callable[[], Awaitable[list[dict] | None]]
@@ -319,6 +342,7 @@ class Resolver:
         self.context = context
         self.usable = usable
         self.stats = {"ax": 0, "ax_choice": 0, "grounder": 0, "miss": 0}
+        self.grounder_error: str | None = None
 
     def _snapshot(self, frame: Frame | None) -> tuple | None:
         return self.context(frame) if self.context is not None and frame is not None else None
@@ -366,7 +390,7 @@ class Resolver:
         q = Question(
             name="target",
             kind="choice",
-            instructions=f"Elements of the app on screen, in reading order (top to bottom). Which one does the user mean by: {target!r}?",
+            instructions=f"Elements of the app on screen, in reading order (top to bottom). Which one does the user mean by: {target!r}? Choose none of these if the label, role, or location is ambiguous.",
             options=options,
         )
         try:
@@ -378,7 +402,7 @@ class Resolver:
         if a is None or not a.choice or a.choice == "none of these":
             return None
         p = (a.probabilities or {}).get(a.choice, a.confidence if a.confidence is not None else 1.0)
-        if p is not None and p < 0.4:
+        if p is not None and p < 0.7:
             return None
         return usable[options.index(a.choice)] if a.choice in options else None
 
@@ -426,7 +450,10 @@ class Resolver:
             if self.usable is not None and ax_frame is None:
                 break
             ax_context = self._snapshot(ax_frame)
-            cands = await self.ax_query()
+            try:
+                cands = await self.ax_query()
+            except Exception:
+                cands = None  # inaccessible AX must not prevent visual grounding
             if not self._still_current(ax_context):
                 cands = []  # an app/display/hold transition invalidated this read
             if cands is None:  # client cannot answer AX queries
@@ -440,7 +467,8 @@ class Resolver:
             if remaining <= 0:
                 break
             await self._wait_for_retry(target, previous, min(AX_POLL_S, remaining), seq)
-        if cands and self.chooser is not None and "tab" not in words(target):
+        if (cands and self.chooser is not None and getattr(self.chooser, "offline", False) is not True
+                and "tab" not in words(target)):
             c = await self._choose(target, cands)
             if c is not None and self._still_current(ax_context):
                 self.stats["ax_choice"] += 1
@@ -451,13 +479,19 @@ class Resolver:
             try:
                 async with asyncio.timeout(15):
                     pt = await self.grounder.locate(target, frame)
+            except GroundingUnavailable:
+                raise
+            except TimeoutError:
+                raise GroundingUnavailable("vision grounder timed out; check the current screen and connection") from None
             except Exception:
-                pt = None
+                raise GroundingUnavailable("vision grounder failed; check model image support, API key and access") from None
             if pt and self._still_current(visual_context):
                 self.stats["grounder"] += 1
                 return Found(
                     pt[0], pt[1], target, f"grounder:{self.grounder.name}", (time.perf_counter() - t0) * 1000, 0.7,
                     frame=frame, context=visual_context,
                 )
+        if self.grounder_error:
+            raise GroundingUnavailable(self.grounder_error)
         self.stats["miss"] += 1
         return None

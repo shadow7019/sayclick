@@ -13,7 +13,8 @@ public enum Disclosure {
         case "openai-decisions", "decisions": return "OpenAI"  // the safety check's Decisions API
         case "chatgpt", "codex": return "OpenAI"  // ChatGPT plan: screenshots go to OpenAI through the Codex CLI
         case "anthropic", "claude": return "Anthropic"
-        case "gemini", "google", "gemini-live", "gemini-duplex", "gemini-computer-use": return "Google"
+        case "gemini", "google", "gemini-live", "gemini-duplex", "gemini-computer-use", "gemini-decision": return "Google"
+        case "nim", "nvidia": return "NVIDIA"
         case "deepseek": return "DeepSeek"
         case "dashscope", "qwen", "qwen-omni": return "Alibaba Cloud"
         case "vercel": return "Vercel"
@@ -28,6 +29,7 @@ public enum Disclosure {
     public static func modelCompany(_ model: String) -> String? {
         guard let prefix = model.split(separator: "/").first, model.contains("/") else { return nil }
         switch prefix.lowercased() {
+        case "nvidia": return "NVIDIA"
         case "google": return "Google"
         case "openai": return "OpenAI"
         case "anthropic": return "Anthropic"
@@ -107,7 +109,7 @@ public enum Disclosure {
     /// settings say (a key in the shell it was started from).
     public static func recipients(provider: String, model: String? = nil, liveProvider: String?, openAIKey: Bool,
                                   localBaseURL: String? = nil, voiceLocal: Bool = false,
-                                  decider: String? = nil,
+                                  decider: String? = nil, grounder: String? = nil,
                                   brainSpecs: [String] = [], baseURL: (String) -> String? = { _ in nil }) -> [String] {
         var out: [String] = []
         func add(_ name: String?) { if let name, !out.contains(name) { out.append(name) } }
@@ -115,6 +117,7 @@ public enum Disclosure {
         if BrainLaunch.provider(named: provider).vendor == "ollama" { add(localServer(baseURL: localBaseURL)) }
         if !voiceLocal, let live = liveProvider, let vendor = live.split(separator: ":").first {
             add(company(vendor: String(vendor)))
+            add(recipient(spec: grounder, baseURL: baseURL))
         }
         add(deciderCompany(decider))
         if openAIKey { add("OpenAI") }
@@ -158,9 +161,16 @@ public enum Disclosure {
         return configValue(section: "", key: "decider", configText: configText)
     }
 
+    /// The screenshot grounding route, including an explicit AX-only empty spec.
+    public static func grounderSpec(env: [String: String], configText: String?) -> String {
+        if let v = env["SAYCLICK_GROUNDER"] { return v }
+        return configValue(section: "", key: "grounder", configText: configText, allowEmpty: true)
+            ?? "gemini-computer-use:gemini-3.5-flash-lite"
+    }
+
     /// One `key = "value"` of the brain's TOML config, in `section` ("" is the
     /// top level); a dotted `section.key` at the top level counts too.
-    static func configValue(section wanted: String, key wantedKey: String, configText: String?) -> String? {
+    static func configValue(section wanted: String, key wantedKey: String, configText: String?, allowEmpty: Bool = false) -> String? {
         guard let text = configText else { return nil }
         var section = ""
         for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -173,7 +183,7 @@ public enum Disclosure {
                 .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
             let dotted = wanted.isEmpty ? wantedKey : "\(wanted).\(wantedKey)"
             if (section == wanted && key == wantedKey) || (section.isEmpty && key == dotted) {
-                return value.isEmpty ? nil : value
+                return value.isEmpty && !allowEmpty ? nil : value
             }
         }
         return nil
