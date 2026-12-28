@@ -1,4 +1,5 @@
 """Focused checks for explicit batch intent and non-action acknowledgments."""
+
 from sayclick.brain.loop import acknowledgment_only, continuation_requested
 
 
@@ -22,7 +23,6 @@ def test_acknowledgments_are_not_genuine_blockers():
         assert not acknowledgment_only(reply)
 
 
-
 def test_batch_checks_every_item_before_accepting_completion():
     import asyncio
 
@@ -30,9 +30,11 @@ def test_batch_checks_every_item_before_accepting_completion():
     from test_brain import _clicks, _live, _screen_moves_after_each_action
 
     brain, provider, backend, _ = _live(
-        ['click 10 10\ndone "first item answered"\n',
-         'click 20 20\ndone "second item answered"\n',
-         'done "all items answered"\n'],
+        [
+            'click 10 10\ndone "first item answered"\n',
+            'click 20 20\ndone "second item answered"\n',
+            'done "all items answered"\n',
+        ],
         decider=FakeDecider({"risk": 0, "step_done": 0.95}),
         max_turns=5,
     )

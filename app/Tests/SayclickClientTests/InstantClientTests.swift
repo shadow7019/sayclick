@@ -138,9 +138,10 @@ import Testing
         #expect(e.lastPID == nil)
         #expect(e.execute(.open(target: "Safari"), mapping: nil).ok)
         #expect(e.lastPID == 4242 && e.targetPID(at: nil) == 4242)
-        // A folder opens in Finder and names no app to type into.
+        // A folder routes subsequent keys to Finder, never back to Safari.
+        e.folderHandler = { URL(fileURLWithPath: "/fixture/Finder.app") }
         #expect(e.execute(.open(target: "downloads"), mapping: nil).ok)
-        #expect(e.lastPID == 4242)
+        #expect(e.lastPID == nil && e.launchingPath == "/fixture/Finder.app")
         // An app not in the running list yet (still launching): keys wait for
         // it and never go to the app used before (see the test below).
         e.runningPID = { _ in nil }

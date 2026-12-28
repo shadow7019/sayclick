@@ -41,6 +41,7 @@ class Case:
     model: tuple[str, ...] = ()
     running: tuple[str, ...] = ()
     page_scrolls: bool = True
+    mode: str = "background"
     setup: dict = field(default_factory=dict)
 
 
@@ -96,7 +97,8 @@ def safari_and_mail(m: FakeMac, o: Outcome) -> str | None:
 def switch_to_safari(m: FakeMac, o: Outcome) -> str | None:
     return _first(
         None if m.opens.count("Safari") == 1 else f"opened Safari {m.opens.count('Safari')} times",
-        None if o.model_turns <= 2 else f"took {o.model_turns} model turns",
+        None if m.front == "Safari" else "Safari did not come forward",
+        None if o.model_turns == 3 else f"took {o.model_turns} model turns",
         _done(o),
     )
 
@@ -135,7 +137,12 @@ CASES: tuple[Case, ...] = (
         "benchmark",
         "Finder",
         calculator_sum,
-        model=('open "Calculator"\n', 'type "2+2="\n', 'done "Calculator shows 4"\n'),
+        model=(
+            'open "Calculator"\n',
+            'type "2+2="\n',
+            'done "Calculator shows 4"\n',
+            'done "Verified: Calculator shows 4"\n',
+        ),
     ),
     Case(
         "open-safari-and-mail",
@@ -143,7 +150,11 @@ CASES: tuple[Case, ...] = (
         "benchmark",
         "Finder",
         safari_and_mail,
-        model=('open "Safari"\nopen "Mail"\n', 'done "Safari and Mail are open"\n'),
+        model=(
+            'open "Safari"\nopen "Mail"\n',
+            'done "Safari and Mail are open"\n',
+            'done "Verified: Safari and Mail are open"\n',
+        ),
     ),
     Case(
         "switch-to-safari",
@@ -152,7 +163,8 @@ CASES: tuple[Case, ...] = (
         "Finder",
         switch_to_safari,
         running=("Safari",),
-        model=('open "Safari"\n', 'done "Safari is open"\n'),
+        mode="drive",
+        model=('open "Safari"\n', 'done "Safari is open"\n', 'done "Verified: Safari is open"\n'),
     ),
     Case(
         "reload-in-text-editor",

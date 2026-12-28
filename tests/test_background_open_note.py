@@ -28,6 +28,7 @@ NOTE = "Keys and typing now go to it"  # the feedback after the open, not the mo
 
 class Planner:
     name = "fake:test"
+    supports_images = True
     timing = None
 
     def __init__(self, turns):

@@ -70,7 +70,12 @@ def gate(platform, confirmations=False, asked=None, answer=True, score=0):
         return answer
 
     return SafetyGate(
-        FakeDecider({"risk": score}), live=True, hands_free=False, confirm=confirm, confirmations=confirmations, platform=platform
+        FakeDecider({"risk": score}),
+        live=True,
+        hands_free=False,
+        confirm=confirm,
+        confirmations=confirmations,
+        platform=platform,
     )
 
 
@@ -420,7 +425,10 @@ def test_reader_session_return_with_no_named_focus_asks(monkeypatch):
             await asyncio.sleep(0.05)
             work = asyncio.create_task(s.call("act", lines=["press return"]))
             q = await until(ws, "confirm.request")
-            assert q["summary"] == "press return (the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)", q
+            assert (
+                q["summary"]
+                == "press return (the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)"
+            ), q
             await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False)
             assert "denied" in (await work)[0]
 

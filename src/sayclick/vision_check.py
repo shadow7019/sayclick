@@ -1,4 +1,5 @@
 """Explicit vision model probe using generated pixels only. Never acts."""
+
 from __future__ import annotations
 
 import asyncio

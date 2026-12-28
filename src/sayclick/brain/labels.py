@@ -1,4 +1,5 @@
 """Optional on-device grounding from the same masked JPEG sent to the planner."""
+
 import asyncio
 import json
 import sys

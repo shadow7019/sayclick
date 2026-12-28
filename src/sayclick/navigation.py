@@ -3,6 +3,7 @@
 No URL text is retained. A new user request starts a new ledger. Repeated
 Next clicks and ordinary form actions are deliberately not deduplicated.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -26,12 +27,17 @@ def url_key(text: str) -> bytes | None:
 
 
 def multiple_tabs_requested(text: str) -> bool:
-    return bool(re.search(r"\b(?:multiple|separate|two|three|four|different|new) tabs\b|\b(?:another|second|third) tab\b", text, re.I))
+    return bool(
+        re.search(
+            r"\b(?:multiple|separate|two|three|four|different|new) tabs\b|\b(?:another|second|third) tab\b", text, re.I
+        )
+    )
 
 
 def browser_tab_command(cmd, app: str | None) -> bool:
     return (
-        is_browser(app) and cmd.verb == "press"
+        is_browser(app)
+        and cmd.verb == "press"
         and set(cmd.args.get("keys", ())) in ({"cmd", "t"}, {"control", "t"}, {"cmd", "n"}, {"control", "n"})
     )
 
@@ -79,14 +85,25 @@ class NavigationLedger:
             self.blank_app = app
             self.typed_url = None
             self.did_navigate = True
-        elif cmd.verb == "press" and is_browser(app) and set(cmd.args.get("keys", ())) in (
-            {"cmd", "l"}, {"control", "l"},
+        elif (
+            cmd.verb == "press"
+            and is_browser(app)
+            and set(cmd.args.get("keys", ()))
+            in (
+                {"cmd", "l"},
+                {"control", "l"},
+            )
         ):
             self.address_app = app
             self.typed_url = None
         elif cmd.verb in {"type", "el_type"} and app is not None and app in (self.blank_app, self.address_app):
             self.typed_url = url_key(cmd.args.get("text", ""))
-        elif cmd.verb == "press" and app is not None and app in (self.blank_app, self.address_app) and self.typed_url is not None:
+        elif (
+            cmd.verb == "press"
+            and app is not None
+            and app in (self.blank_app, self.address_app)
+            and self.typed_url is not None
+        ):
             if set(cmd.args.get("keys", ())) & {"return", "enter"}:
                 self.urls.add(self.typed_url)
                 self.did_navigate = True

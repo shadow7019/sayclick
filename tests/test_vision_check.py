@@ -1,4 +1,5 @@
 """The vision check must use synthetic pixels and reject incorrect coordinates."""
+
 import asyncio
 from io import BytesIO
 

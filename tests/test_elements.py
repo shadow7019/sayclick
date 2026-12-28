@@ -199,10 +199,14 @@ def test_gate_sees_what_an_element_is():
         # in a send task runs, pressing Send asks.
         send_task = "Task: send the email to Bob"
         assert (
-            await SafetyGate(None, hands_free=False, platform="macos").check(parse_line("press #2", elements=t), None, send_task)
+            await SafetyGate(None, hands_free=False, platform="macos").check(
+                parse_line("press #2", elements=t), None, send_task
+            )
         ).action == "allow"
         assert (
-            await SafetyGate(None, hands_free=False, platform="macos").check(parse_line("press #3", elements=t), None, send_task)
+            await SafetyGate(None, hands_free=False, platform="macos").check(
+                parse_line("press #3", elements=t), None, send_task
+            )
         ).action == "confirm"
         assert describe_command(parse_line("press #3", elements=t)) == 'press #3 (button "Send")'
 
@@ -217,7 +221,9 @@ def test_risk_question_marks_element_text_as_untrusted():
 
     async def run():
         d = FakeDecider()
-        await SafetyGate(d, hands_free=False, platform="macos").check(parse_line("press #3", elements=t), None, "Task: tidy")
+        await SafetyGate(d, hands_free=False, platform="macos").check(
+            parse_line("press #3", elements=t), None, "Task: tidy"
+        )
         text = d.calls[0]["text"]
         lines = text.split("\n")
         assert lines[0] == "Proposed action: press #3"  # the line itself, nothing from the app

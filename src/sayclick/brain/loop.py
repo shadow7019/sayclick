@@ -2895,9 +2895,13 @@ class Brain:
         answers = await self._decide(
             [dq.step_done()],
             text=f"Task: {self.task}\nExpected effect: "
-            + ("the entire requested workflow is complete, not merely the last step. Planner claim: "
-               if continuation_requested(self.task) else "")
-            + summary + await self._app_state(frame),
+            + (
+                "the entire requested workflow is complete, not merely the last step. Planner claim: "
+                if continuation_requested(self.task)
+                else ""
+            )
+            + summary
+            + await self._app_state(frame),
             images=[frame],
         )
         if not answers or answers[0].probability is None:
@@ -3006,7 +3010,9 @@ class Brain:
         offline = getattr(self.decider, "offline", False)
         acknowledgment_retried = False
         guard_batch = (
-            not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task)
+            not self.cfg.guide
+            and not self.cfg.dry_run
+            and continuation_requested(self.task)
             and not re.search(r"\b(wait|monitor|watch|poll)\b", self.task, re.I)
         )
         last_changes = getattr(self.ring, "changes", None)
@@ -3124,8 +3130,11 @@ class Brain:
                     turn -= 1  # the same turn again
                     continue
                 if (
-                    self._model_failed and quota_exhausted(exc) and self.quota_fallback is not None
-                    and self._turn_commands == 0 and not self.killswitch.stopped
+                    self._model_failed
+                    and quota_exhausted(exc)
+                    and self.quota_fallback is not None
+                    and self._turn_commands == 0
+                    and not self.killswitch.stopped
                 ):
                     # Nothing reached the dispatcher in this turn. Keep earlier progress,
                     # the task, feedback and navigation ledger; only replace the planner.
@@ -3188,41 +3197,60 @@ class Brain:
                 result.status = "done"
                 result.summary = self._done_summary or " ".join(self.said[-2:]) or "answered"
                 break
-            if not n and not stopped and not self.cfg.guide and not self.cfg.dry_run and continuation_requested(self.task):
+            if (
+                not n
+                and not stopped
+                and not self.cfg.guide
+                and not self.cfg.dry_run
+                and continuation_requested(self.task)
+            ):
                 empty_turns += 1
                 if empty_turns >= 3:
                     result.status = "stuck"
                     result.stuck_reason = "the planner returned three turns without a usable command"
                     result.error = result.stuck_reason
                     break
-                self.feedback.append("No usable command arrived. Inspect the current screen and choose a different safe step or report what is blocking progress.")
+                self.feedback.append(
+                    "No usable command arrived. Inspect the current screen and choose a different safe step or report what is blocking progress."
+                )
             else:
                 empty_turns = 0
             if guard_batch and not self._posted_this_turn and not stopped and not self._done_summary:
                 idle_turns += 1
                 if idle_turns >= 5:
                     result.status = "stuck"
-                    result.stuck_reason = "five planning turns without a successful action. Check the current screen before resuming"
+                    result.stuck_reason = (
+                        "five planning turns without a successful action. Check the current screen before resuming"
+                    )
                     result.error = result.stuck_reason
                     break
                 if idle_turns >= 2:
-                    self.feedback.append("No successful action. Recheck the current target and use a different safe approach or explain the blocker.")
+                    self.feedback.append(
+                        "No successful action. Recheck the current target and use a different safe approach or explain the blocker."
+                    )
             else:
                 idle_turns = 0
             if self._turn_mutated:
                 completion_reviewed = acknowledgment_retried = False
             if (
-                not self.cfg.guide and not self._refused_turn and self._done_summary is None
-                and self._asked() and self.said[said_before:]
+                not self.cfg.guide
+                and not self._refused_turn
+                and self._done_summary is None
+                and self._asked()
+                and self.said[said_before:]
                 and all(acknowledgment_only(reply) for reply in self.said[said_before:])
             ):
                 if acknowledgment_retried:
                     result.status = "stuck"
-                    result.stuck_reason = "the model repeated an acknowledgment instead of performing the requested actions"
+                    result.stuck_reason = (
+                        "the model repeated an acknowledgment instead of performing the requested actions"
+                    )
                     result.error = result.stuck_reason
                     break
                 acknowledgment_retried = True
-                self.feedback.append("An acknowledgment is not a question or a completed task. Continue the requested work now; use say only for a real blocker or question.")
+                self.feedback.append(
+                    "An acknowledgment is not a question or a completed task. Continue the requested work now; use say only for a real blocker or question."
+                )
                 await self._settle()
                 continue
             if self._done_summary is None and self._asked():
@@ -3274,10 +3302,13 @@ class Brain:
                 result.error = "model said done after typing the same text again (no turns left)"
                 break
             if (
-                not self.cfg.guide and not self.cfg.dry_run
+                not self.cfg.guide
+                and not self.cfg.dry_run
                 and (continuation_requested(self.task) or (offline and self._ran_action and self.cfg.verify_done))
-                and self._done_summary is not None and not completion_reviewed
-                and not self._refused_turn and (self.cfg.max_turns < 0 or turn < self.cfg.max_turns)
+                and self._done_summary is not None
+                and not completion_reviewed
+                and not self._refused_turn
+                and (self.cfg.max_turns < 0 or turn < self.cfg.max_turns)
             ):
                 # One fresh planner review after a completion claim. A new action
                 # resets the review, but repeated claims do not create an endless loop.
@@ -3296,9 +3327,11 @@ class Brain:
                     break
                 continue
             if (
-                not self.cfg.guide and not self.cfg.dry_run
+                not self.cfg.guide
+                and not self.cfg.dry_run
                 and (continuation_requested(self.task) or (offline and self._ran_action and self.cfg.verify_done))
-                and self._done_summary is not None and not completion_reviewed
+                and self._done_summary is not None
+                and not completion_reviewed
             ):
                 result.status, result.summary = "unverified", self._done_summary
                 result.error = "The run reached its turn limit before checking the result on screen."
@@ -3330,9 +3363,14 @@ class Brain:
                     # require a separate planner observation and a changed frame.
                     if self._ran_action:
                         evidence = re.fullmatch(r"Verified:\s*(.+)", summary.strip(), re.I)
-                        if (not completion_reviewed or not evidence or not evidence[1].strip()
-                                or not self.provider.supports_images or self._app_check()
-                                or not self._moved_since_mutation(self._last_posted_client_t)):
+                        if (
+                            not completion_reviewed
+                            or not evidence
+                            or not evidence[1].strip()
+                            or not self.provider.supports_images
+                            or self._app_check()
+                            or not self._moved_since_mutation(self._last_posted_client_t)
+                        ):
                             result.status, result.summary = "unverified", summary
                             result.error = "Could not confirm the intended result on a changed screen. Check the selection before continuing."
                             break

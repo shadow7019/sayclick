@@ -2,7 +2,7 @@
 
 Each request is spoken the way the app sends an on-device transcript
 (`input.text.append`, spoken), to a real brain session over a real
-WebSocket, in Background mode (the app's default). The client is a
+WebSocket, in Background mode except for foreground switching. The client is a
 simulated Mac (everyday_mac.FakeMac); the planner is a fixed stub, and every
 network call fails the test. A case passes when its check finds the Mac in
 the right state after the first try.
@@ -55,6 +55,7 @@ class StubModel:
     """Writes the case's lines, one string per turn; past the end, done."""
 
     name = "fake:everyday"
+    supports_images = True
     timing = None
 
     def __init__(self, turns):
@@ -76,7 +77,7 @@ async def run_case(case: Case, monkeypatch, timeout: float = 20.0) -> tuple[Fake
     model = StubModel(case.model)
     monkeypatch.setattr("sayclick.server.session.get_provider", lambda *a, **k: model)
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")  # never used: the stub plans
-    mac = FakeMac(front=case.front, running=set(case.running), page_scrolls=case.page_scrolls)
+    mac = FakeMac(front=case.front, mode=case.mode, running=set(case.running), page_scrolls=case.page_scrolls)
     config = Config(provider="openai:gpt-6-luna", decider="local", stt="fake:search", app_response_timeout_s=0.4)
     hub = Hub(config, owner_token=APP_OWNER_TOKEN)
     t0 = time.monotonic()
@@ -103,7 +104,8 @@ async def run_case(case: Case, monkeypatch, timeout: float = 20.0) -> tuple[Fake
             await _send(
                 ws,
                 "session.create",
-                mode="background",
+                mode=case.mode,
+                drive_consent=case.mode == "drive",
                 modes=["dry-run", "background", "drive"],
                 **owner_fields(),
                 displays=[dict(id=7, width_pt=64, height_pt=48, scale=2, origin=[0, 0])],
@@ -212,6 +214,16 @@ def test_late_last_events_still_count(case, monkeypatch):
     mac, outcome = asyncio.run(run_case(case, monkeypatch))
     why = case.check(mac, outcome)
     assert why is None, f"{case.id} with late delivery: {why} | {outcome}"
+
+
+def test_background_switch_does_not_claim_a_foreground_change(monkeypatch):
+    from dataclasses import replace
+
+    case = next(c for c in ALL if c.id == "switch-to-safari")
+    mac, outcome = asyncio.run(run_case(replace(case, mode="background"), monkeypatch))
+    assert mac.opens == ["Safari"] and mac.front == "Finder" and mac.key_app == "Safari"
+    assert outcome.state == "stopped"
+    assert any("without verification" in message for message in outcome.errors)
 
 
 def test_ten_requests_and_their_sources():

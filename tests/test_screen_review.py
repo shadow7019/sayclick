@@ -1,4 +1,5 @@
 """No real input or hosted model. A recording backend receives all actions."""
+
 import asyncio
 
 from sayclick.brain.loop import continuation_requested
@@ -29,11 +30,13 @@ def test_stale_screen_cannot_verify_even_with_claim():
 
 
 def test_correction_needs_its_own_review():
-    result, model, backend = reviewed([
-        'click 10 10\ndone "D"\n',
-        'click 20 20\ndone "D"\n',
-        'done "Verified: D selected"\n',
-    ])
+    result, model, backend = reviewed(
+        [
+            'click 10 10\ndone "D"\n',
+            'click 20 20\ndone "D"\n',
+            'done "Verified: D selected"\n',
+        ]
+    )
     assert result.status == "done" and result.summary == "D selected"
     assert len(model.calls) == 3 and _clicks(backend) == 2
     assert result.verified_p is None
@@ -41,7 +44,9 @@ def test_correction_needs_its_own_review():
 
 def test_batch_38_changed_pages_and_review():
     assert continuation_requested("Complete all 38 items")
-    brain, _, backend, _ = _live(['click 90 90\n'] * 38 + ['done "finished"\n', 'done "Verified: 38 complete"\n'], max_turns=40)
+    brain, _, backend, _ = _live(
+        ["click 90 90\n"] * 38 + ['done "finished"\n', 'done "Verified: 38 complete"\n'], max_turns=40
+    )
     brain.decider = LocalDecider()
     _screen_moves_after_each_action(brain)
     result = asyncio.run(brain.run("Complete all 38 items"))

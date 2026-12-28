@@ -1,4 +1,5 @@
 """Focused tests for Live verification routing (no network or keys)."""
+
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -45,7 +46,9 @@ def test_no_new_recipient_key_or_ax_only():
 def test_exact_nim_planner_and_grounder():
     config = cfg(grounder="nim:vision", provider="nim:vision")
     with patch("sayclick.live.verify.get_decider", return_value=SimpleNamespace()) as make:
-        assert choose_verifier(SimpleNamespace(text_only=True), config, "gemini-live:model", object()) is make.return_value
+        assert (
+            choose_verifier(SimpleNamespace(text_only=True), config, "gemini-live:model", object()) is make.return_value
+        )
         make.assert_called_once_with("structured:nim:vision", config)
 
 

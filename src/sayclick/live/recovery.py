@@ -29,7 +29,7 @@ class ActionRecovery:
     def replay_prefix(self, batch: tuple[str, ...]) -> int:
         """Return the already-run prefix length, only for a failed batch replay."""
         keys = tuple(map(fingerprint, batch))
-        return max((len(p) - 1 for p in self.partial if keys[:len(p)] == p), default=0)
+        return max((len(p) - 1 for p in self.partial if keys[: len(p)] == p), default=0)
 
     def refusal(self, line: str) -> str | None:
         if self.total_failures >= MAX_TURN_FAILURES:
@@ -48,4 +48,4 @@ class ActionRecovery:
         if not retryable:
             self.blocked.add(key)
         if index:
-            self.partial.append(tuple(map(fingerprint, batch[:index + 1])))
+            self.partial.append(tuple(map(fingerprint, batch[: index + 1])))

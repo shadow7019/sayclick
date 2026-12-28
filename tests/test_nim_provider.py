@@ -200,8 +200,9 @@ def test_a_truncated_reply_is_marked(monkeypatch):
 def test_an_nim_error_surfaces_with_the_vendor_name(monkeypatch):
     clear_keys(monkeypatch)
     monkeypatch.setenv("NVIDIA_API_KEY", KEY)
-    reply = httpx.Response(401, text=json.dumps({"detail": "Invalid API key"}),
-                           headers={"content-type": "application/json"})
+    reply = httpx.Response(
+        401, text=json.dumps({"detail": "Invalid API key"}), headers={"content-type": "application/json"}
+    )
     p = get_provider(f"nim:{VISION_MODEL}")
     with pytest.raises(ProviderError, match="HTTP 401"):
         run_stream(p, [reply])

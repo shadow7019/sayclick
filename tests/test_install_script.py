@@ -7,7 +7,6 @@ install nothing. No network, no sudo, nothing outside tmp_path."""
 import hashlib
 import os
 import plistlib
-import re
 import shutil
 import subprocess
 import sys
@@ -35,27 +34,6 @@ def write_sums(release: Path, entries: dict[str, str]) -> None:
     (release / "SHA256SUMS").write_text("".join(f"{h}  {n}\n" for n, h in entries.items()), encoding="utf-8")
 
 
-def msys_path_env(path_value: str) -> str:
-    """PATH as Git Bash resolves it. On Windows os.environ carries ';'-separated
-    'C:\\...' entries and fakebin is a Windows path: /bin/sh finds no command in
-    a backslash entry, so the macOS stubs are skipped and the real git, make and
-    curl run instead (observed: the fallback test cloned example.invalid with
-    the real git). Convert every entry to the /c/... form, ':' separated."""
-    if os.name != "nt":
-        return path_value
-    # Keep drive letters intact while splitting on both separators.
-    parts = re.findall(r"[A-Za-z]:[/\\][^;:]*|[^;:]+", path_value)
-    out = []
-    for part in parts:
-        part = part.replace("\\", "/").strip()
-        m = re.match(r"^([A-Za-z]):/(.*)$", part)
-        if m:
-            part = f"/{m.group(1).lower()}/{m.group(2)}"
-        if part:
-            out.append(part)
-    return ":".join(out)
-
-
 def run(tmp_path: Path, release: Path, dest: Path, **extra: str) -> subprocess.CompletedProcess:
     tmpdir = tmp_path / "t"
     tmpdir.mkdir(exist_ok=True)
@@ -68,8 +46,21 @@ def run(tmp_path: Path, release: Path, dest: Path, **extra: str) -> subprocess.C
         "SAYCLICK_NO_OPEN": "1",
         **extra,
     }
-    env["PATH"] = msys_path_env(env["PATH"])
-    return subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=120)
+    args = ["sh", str(SCRIPT)]
+    if env.pop("USE_MAC_STUBS", ""):
+        # Git Bash can prepend its own git during startup. Set PATH inside
+        # the shell, using its native working directory, and fail closed.
+        setup = """
+            export PATH="$PWD/fakebin:$PATH"
+            for tool in git make sw_vers hdiutil xcode-select; do
+                [ "$(command -v "$tool")" = "$PWD/fakebin/$tool" ] || exit 125
+            done
+            installer=$1
+            shift
+            . "$installer"
+        """
+        args = ["sh", "-c", setup, "sh", str(SCRIPT)]
+    return subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
 
 
 def leftovers(tmp_path: Path) -> list[Path]:
@@ -239,7 +230,7 @@ def stub_mac_tools(tmp_path: Path) -> Path:
     }
     for name, body in stubs.items():
         p = fakebin / name
-        p.write_text(body, encoding="utf-8")
+        p.write_text(body, encoding="utf-8", newline="\n")
         p.chmod(0o755)
     return fakebin
 
@@ -248,13 +239,13 @@ def test_missing_release_falls_back_to_source_build_on_macos(tmp_path):
     release = tmp_path / "empty"
     release.mkdir()
     dest = tmp_path / "Apps"
-    fakebin = stub_mac_tools(tmp_path)
+    stub_mac_tools(tmp_path)
     r = run(
         tmp_path,
         release,
         dest,
         SAYCLICK_OS="Darwin",
-        PATH=f"{fakebin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        USE_MAC_STUBS="1",
         SAYCLICK_SOURCE_DIR=str(tmp_path / "src"),
         SAYCLICK_REPO_URL="https://example.invalid/sayclick",
     )
@@ -270,13 +261,13 @@ def test_checksum_mismatch_never_falls_back_to_source(tmp_path):
     (release / DMG).write_bytes(b"not a real dmg\n")
     write_sums(release, {DMG: "0" * 64})
     dest = tmp_path / "Apps"
-    fakebin = stub_mac_tools(tmp_path)
+    stub_mac_tools(tmp_path)
     r = run(
         tmp_path,
         release,
         dest,
         SAYCLICK_OS="Darwin",
-        PATH=f"{fakebin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        USE_MAC_STUBS="1",
         SAYCLICK_SOURCE_DIR=str(tmp_path / "src"),
     )
     assert r.returncode != 0 and "checksum mismatch" in r.stderr

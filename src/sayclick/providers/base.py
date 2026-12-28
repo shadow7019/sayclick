@@ -124,10 +124,17 @@ def quota_exhausted(exc: BaseException) -> bool:
     for e in _chain(exc):
         if _status(e) == 429:
             message = str(e).lower()
-            if any(marker in message for marker in (
-                "exceeded your current quota", "insufficient_quota", "quota exhausted",
-                "quota has been exceeded", "daily quota", "billing hard limit",
-            )):
+            if any(
+                marker in message
+                for marker in (
+                    "exceeded your current quota",
+                    "insufficient_quota",
+                    "quota exhausted",
+                    "quota has been exceeded",
+                    "daily quota",
+                    "billing hard limit",
+                )
+            ):
                 return True
     return False
 

@@ -12,11 +12,17 @@ from sayclick.audio.echo import PlaybackEcho, RATE, pcm_bytes, pcm_samples
 
 def playback():
     rng = random.Random(24)
-    return array.array("h", (
-        int(7000 * math.sin(2 * math.pi * (210 * i / RATE + 80 * (i / RATE) ** 2))
-            + 2000 * math.sin(2 * math.pi * 489 * i / RATE) + rng.randint(-500, 500))
-        for i in range(RATE * 2)
-    ))
+    return array.array(
+        "h",
+        (
+            int(
+                7000 * math.sin(2 * math.pi * (210 * i / RATE + 80 * (i / RATE) ** 2))
+                + 2000 * math.sin(2 * math.pi * 489 * i / RATE)
+                + rng.randint(-500, 500)
+            )
+            for i in range(RATE * 2)
+        ),
+    )
 
 
 @pytest.mark.skipif(echo.np is None, reason="optional vectorized echo filter unavailable")
@@ -24,7 +30,7 @@ def test_delayed_attenuated_playback_copy_is_removed():
     e = PlaybackEcho()
     wav = playback()
     e.record(pcm_bytes(wav), 10)
-    mic = array.array("h", (int(x * .65) for x in wav[10003:10963]))
+    mic = array.array("h", (int(x * 0.65) for x in wav[10003:10963]))
     filtered, matched = e.filter(pcm_bytes(mic), 10.6)
     assert matched
     assert len(filtered) == len(mic) * 2
@@ -46,12 +52,12 @@ def test_echo_subtraction_preserves_overlapping_voice_residual():
     wav = playback()
     e.record(pcm_bytes(wav), 10)
     user = [int(600 * math.sin(2 * math.pi * 113 * i / RATE)) for i in range(960)]
-    mic = pcm_bytes(array.array("h", (round(.65 * x + y) for x, y in zip(wav[10003:10963], user))))
+    mic = pcm_bytes(array.array("h", (round(0.65 * x + y) for x, y in zip(wav[10003:10963], user))))
     residual, matched = e.filter(mic, 10.6)
     assert matched
     assert max(abs(x) for x in pcm_samples(residual)) > 400
     error_energy = sum((x - y) ** 2 for x, y in zip(pcm_samples(residual), user))
-    assert error_energy < sum(y * y for y in user) * .05
+    assert error_energy < sum(y * y for y in user) * 0.05
 
 
 @pytest.mark.skipif(echo.np is None, reason="optional vectorized echo filter unavailable")

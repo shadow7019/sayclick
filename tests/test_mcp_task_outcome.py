@@ -153,17 +153,31 @@ def test_a_zero_random_block_still_starts_ids_at_one(monkeypatch):
     assert hub.task_ids() == 1
 
 
-@pytest.mark.parametrize("scope,expected", [
-    ("user-input", "User input"), ("escape", "Emergency stop"), ("permission", "permission"),
-])
+@pytest.mark.parametrize(
+    "scope,expected",
+    [
+        ("user-input", "User input"),
+        ("escape", "Emergency stop"),
+        ("permission", "permission"),
+    ],
+)
 def test_interruption_reason_survives_stop(scope, expected):
     async def body(session):
         task = session.tasks.add("Check fixture", activate=True)
         session.current = task.id
         session.tasks.note("Item 1 complete", task.id)
-        await session.receive(json.dumps({"type": "computer.input.nack", "data": {
-            "scope": scope, "cmd_ids": [], "released": [],
-        }}))
+        await session.receive(
+            json.dumps(
+                {
+                    "type": "computer.input.nack",
+                    "data": {
+                        "scope": scope,
+                        "cmd_ids": [],
+                        "released": [],
+                    },
+                }
+            )
+        )
         result = await session.call("task_status", id=task.id)
         assert result["outcome"] == "stopped"
         assert result["notes"][0] == "Item 1 complete"
@@ -176,9 +190,12 @@ def test_mcp_progress_excludes_command_text():
     async def body(session):
         task = session.tasks.add("Fixture", activate=True)
         session.current = task.id
-        session.planning = SimpleNamespace(current_turn=3, timings=[
-            SimpleNamespace(command="type sensitive", app_response_t=1.0),
-        ])
+        session.planning = SimpleNamespace(
+            current_turn=3,
+            timings=[
+                SimpleNamespace(command="type sensitive", app_response_t=1.0),
+            ],
+        )
         result = await session.call("task_status", id=task.id)
         assert result["progress"] == {"turn": 3, "coordinate_space": None, "lines_processed": 1, "screen_responses": 1}
         assert "sensitive" not in str(result)

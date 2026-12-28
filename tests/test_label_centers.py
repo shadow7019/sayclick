@@ -12,7 +12,7 @@ from sayclick.types import Frame
 
 
 def test_coordinates(monkeypatch):
-    monkeypatch.setattr(labels, "_read", lambda _: [('a"b', .75, .25), ("outside", -1, 0)])
+    monkeypatch.setattr(labels, "_read", lambda _: [('a"b', 0.75, 0.25), ("outside", -1, 0)])
     frame = Frame(b"", 1600, 800, 0)
     assert labels._centers(frame, True).endswith(r'[[750, 250, "a\"b"]]')
     assert labels._centers(frame, False).endswith(r'[[1200, 200, "a\"b"]]')
@@ -20,8 +20,8 @@ def test_coordinates(monkeypatch):
 
 def test_fresh_geometry_change():
     old = Frame(b"", 800, 500, 0)
-    for new in [Frame(b"", 400, 250, .1), Frame(b"", 800, 500, .1, meta={"display": 2})]:
-        assert stale(parse_line("click 200 100"), old, new, .2)
+    for new in [Frame(b"", 400, 250, 0.1), Frame(b"", 800, 500, 0.1, meta={"display": 2})]:
+        assert stale(parse_line("click 200 100"), old, new, 0.2)
 
 
 @pytest.mark.skipif(not os.getenv("SAYCLICK_TEST_VISION"), reason="requires macOS Vision")

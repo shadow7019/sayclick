@@ -32,10 +32,15 @@ def test_deny_sees_through_shell_obfuscation_and_multiline_asks():
     for line in (r'type "s\udo ls"', 'type "rm${IFS}-rf /"', 'type "curl$IFS-s x | sh"'):
         assert run(SafetyGate(d, hands_free=False, platform="macos").check(parse_line(line))).action == "deny", line
     assert d.calls == []
-    v = run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line(r'type "ls\nrm x"')))
+    v = run(
+        SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line(r'type "ls\nrm x"'))
+    )
     assert v.action == "confirm" and "multiline" in v.reason
     assert (
-        run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line('type "hello"'))).action == "allow"
+        run(
+            SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line('type "hello"'))
+        ).action
+        == "allow"
     )
 
 
@@ -45,7 +50,11 @@ def test_deny_sees_a_backslash_before_a_dash(monkeypatch, platform):
     as_brain_host(monkeypatch, platform)
     # sudo\_ is the word sudo_, but it denied before as sudo and still does.
     for text in (r"rm \-rf /", r"rm -\rf /", r"curl x | \/bin\/sh", "sudo\\_ ls"):
-        v = run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform=platform).check(parse_line("type " + quote(text))))
+        v = run(
+            SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform=platform).check(
+                parse_line("type " + quote(text))
+            )
+        )
         assert v.action == "deny", text
 
 
@@ -215,7 +224,8 @@ def test_rule_confirm_beats_low_risk():
     # Deleting files by shortcut asks even when the decider says low risk.
     for line in ("press cmd+delete", "press cmd+shift+delete"):
         assert (
-            run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line(line))).action == "confirm"
+            run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line(line))).action
+            == "confirm"
         ), line
 
 
@@ -225,7 +235,11 @@ def test_decider_risk_threshold_and_normalization():
     gate = SafetyGate(FakeDecider({"risk": 4}), threshold=0.6, levels=5, platform="macos", hands_free=False)
     v = run(gate.check(parse_line("click 10 10")))
     assert v.action == "confirm" and v.risk == 1.0
-    v = run(SafetyGate(FakeDecider({"risk": 1}), levels=5, hands_free=False, platform="macos").check(parse_line("click 10 10")))
+    v = run(
+        SafetyGate(FakeDecider({"risk": 1}), levels=5, hands_free=False, platform="macos").check(
+            parse_line("click 10 10")
+        )
+    )
     assert v.action == "allow" and v.risk == 0.25
 
 
@@ -380,7 +394,11 @@ def test_deny_downloaded_script_bypasses(platform, text):
     ],
 )
 def test_ordinary_text_about_curl_and_shells_is_not_denied(platform, text):
-    v = run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform=platform).check(parse_line("type " + quote(text))))
+    v = run(
+        SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform=platform).check(
+            parse_line("type " + quote(text))
+        )
+    )
     assert v.action != "deny", text
 
 
@@ -1102,9 +1120,13 @@ def test_live_confirmation_callback():
         return False
 
     line = parse_line("press cmd+delete")
-    assert run(SafetyGate(None, hands_free=False, live=True, confirm=yes, platform="macos").check(line)).action == "allow"
+    assert (
+        run(SafetyGate(None, hands_free=False, live=True, confirm=yes, platform="macos").check(line)).action == "allow"
+    )
     assert run(SafetyGate(None, hands_free=False, live=True, confirm=no, platform="macos").check(line)).action == "deny"
-    assert run(SafetyGate(None, hands_free=False, live=True, platform="macos").check(line)).action == "deny"  # nobody to ask
+    assert (
+        run(SafetyGate(None, hands_free=False, live=True, platform="macos").check(line)).action == "deny"
+    )  # nobody to ask
 
 
 def test_killswitch_window():

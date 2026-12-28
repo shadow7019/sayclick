@@ -54,7 +54,9 @@ class NIMProvider(OpenAICompatibleProvider):
 
     def payload(self, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
         if images and not self.supports_images:
-            raise ProviderError("Text-only NVIDIA model. Select a vision model in Settings > Models and run the vision check.")
+            raise ProviderError(
+                "Text-only NVIDIA model. Select a vision model in Settings > Models and run the vision check."
+            )
         p = super().payload(messages, images, max_tokens)
         if self.thinking_off:
             p["chat_template_kwargs"] = {"thinking": False}

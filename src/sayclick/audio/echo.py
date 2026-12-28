@@ -80,7 +80,7 @@ class PlaybackEcho:
         if not RATE // 50 <= n <= RATE * 80 // 1000:
             return pcm, False
         mic_energy = sum(v * v for v in mic)
-        if mic_energy < n * 100 ** 2:
+        if mic_energy < n * 100**2:
             return pcm, False
         low = max(0, int((now - LOOKBACK_S - self.start) * RATE))
         high = min(len(self.samples) - n, int((now + LOOKAHEAD_S - self.start) * RATE))
@@ -90,7 +90,7 @@ class PlaybackEcho:
         # long Python loop on the audio pump. NumPy is optional; without it
         # record() never retains samples and filter() passes the mic through.
         signal = np.asarray(mic, dtype=np.float32)
-        ref = np.asarray(self.samples[low:high + n], dtype=np.float32)
+        ref = np.asarray(self.samples[low : high + n], dtype=np.float32)
         dot = np.correlate(ref, signal, mode="valid").astype(np.float64)
         cumulative = np.concatenate(([0.0], np.cumsum(ref * ref, dtype=np.float64)))
         energy = cumulative[n:] - cumulative[:-n]
@@ -101,10 +101,12 @@ class PlaybackEcho:
         corr2 = np.divide(dot * dot, mic_energy * energy, out=np.zeros_like(dot), where=good)
         corr2[(np.abs(gain) < 0.01) | (np.abs(gain) > 4)] = 0
         offset = int(np.argmax(corr2))
-        if corr2[offset] < MIN_MATCH ** 2:
+        if corr2[offset] < MIN_MATCH**2:
             return pcm, False
         # Subtract the fitted echo, not the whole microphone chunk. Quiet
         # independent speech remains in the residual; uncertain input passes.
-        residual = array.array("h", np.clip(np.rint(signal - gain[offset] * ref[offset:offset + n]),
-                                            -32768, 32767).astype(np.int16).tolist())
+        residual = array.array(
+            "h",
+            np.clip(np.rint(signal - gain[offset] * ref[offset : offset + n]), -32768, 32767).astype(np.int16).tolist(),
+        )
         return pcm_bytes(residual), True

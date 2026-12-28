@@ -1,6 +1,5 @@
 """Hands-free default: routine auto, risky always confirms, kill switch."""
 
-
 import asyncio
 
 from sayclick.commands import parse_line

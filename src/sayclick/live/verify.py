@@ -1,4 +1,5 @@
 """Select a visual verifier without changing the safety checker."""
+
 from ..config import split_spec
 from ..decide import get_decider
 

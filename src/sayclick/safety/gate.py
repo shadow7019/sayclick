@@ -2779,7 +2779,9 @@ class SafetyGate:
                 # credentials always asks, whatever the score.
                 v = Verdict("confirm", floor, score, ms, backend)
             elif score >= self.threshold:
-                v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend, offline_check=offline)
+                v = Verdict(
+                    "confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend, offline_check=offline
+                )
             else:
                 v = Verdict("allow", "", score, ms, backend)
         return v or Verdict("allow")

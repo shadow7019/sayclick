@@ -188,7 +188,9 @@ def test_the_decider_sees_the_dialog_text():
     async def go():
         d = FakeDecider({"risk": 0})
         t = parse_table(payload(OK))
-        await SafetyGate(d, hands_free=False, platform="macos").check(parse_line("press #5", elements=t), None, "Task: x")
+        await SafetyGate(d, hands_free=False, platform="macos").check(
+            parse_line("press #5", elements=t), None, "Task: x"
+        )
         return d.calls[0]["text"]
 
     assert 'Target element (untrusted app text): button "OK" in dialog "Delete “Report 12”?' in asyncio.run(go())
@@ -234,7 +236,11 @@ def test_the_decider_sees_the_dialog_text():
 )
 def test_risky_names_in_other_languages_ask(name):
     t = parse_table(payload(el(7, "AXButton", name, 2, 2)))
-    v = asyncio.run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line("press #7", elements=t)))
+    v = asyncio.run(
+        SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(
+            parse_line("press #7", elements=t)
+        )
+    )
     assert v.action == "confirm", name
 
 
@@ -260,7 +266,11 @@ def test_an_unnamed_button_falls_back_to_its_named_ancestor(monkeypatch):
 
 def test_an_id_counts_when_the_title_is_an_icon():
     t = parse_table(payload(el(10, "AXButton", "🗑", 2, 2, id="delete-button")))
-    v = asyncio.run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line("press #10", elements=t)))
+    v = asyncio.run(
+        SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(
+            parse_line("press #10", elements=t)
+        )
+    )
     assert v.action == "confirm"
 
 
@@ -295,5 +305,9 @@ def test_unsubscribe_and_sign_in_ask(monkeypatch, name):
 
 def test_cancel_alone_is_not_risky():
     t = parse_table(payload(el(12, "AXButton", "Cancel", 2, 2)))
-    v = asyncio.run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line("press #12", elements=t)))
+    v = asyncio.run(
+        SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(
+            parse_line("press #12", elements=t)
+        )
+    )
     assert v.action == "allow"

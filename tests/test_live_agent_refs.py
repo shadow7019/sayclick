@@ -188,8 +188,9 @@ def test_visual_grounder_never_receives_held_frame_and_discards_app_switch():
                 return 10, 10
 
         grounder = Grounder()
-        resolver = Resolver(None, grounder, s.ring.newest, context=lambda f: live_frame_context(s, f),
-                            usable=lambda f: False)
+        resolver = Resolver(
+            None, grounder, s.ring.newest, context=lambda f: live_frame_context(s, f), usable=lambda f: False
+        )
         assert await resolver.find("Search button", wait_s=0) is None
         assert grounder.calls == 0
         resolver.usable = lambda f: True
@@ -209,8 +210,15 @@ def test_reference_rejects_same_pixels_with_different_region_and_stale_frame():
             key = a._ref(found)
             original = s.ring.newest()
             assert a._valid_ref(key) is not None
-            s.ring.push(Frame(original.jpeg, original.width, original.height, s.clock.now(),
-                              meta={"region": [100, 100, 1280, 831]}))
+            s.ring.push(
+                Frame(
+                    original.jpeg,
+                    original.width,
+                    original.height,
+                    s.clock.now(),
+                    meta={"region": [100, 100, 1280, 831]},
+                )
+            )
             assert a._valid_ref(key) is None
             s.ring.push(Frame(original.jpeg, original.width, original.height, s.clock.now() - 10))
             assert a._valid_ref(key) is None

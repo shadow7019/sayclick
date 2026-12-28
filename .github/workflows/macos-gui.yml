@@ -53,7 +53,9 @@ jobs:
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
           export APPIUM_HOME="$RUNNER_TEMP/sayclick-appium-home"
-          npm install --prefix "$RUNNER_TEMP/sayclick-appium" --no-audit --no-fund appium@3.1.2
+          mkdir -p "$RUNNER_TEMP/sayclick-appium"
+          cp scripts/ci/appium/package*.json "$RUNNER_TEMP/sayclick-appium/"
+          npm ci --prefix "$RUNNER_TEMP/sayclick-appium" --no-audit --no-fund
           "$RUNNER_TEMP/sayclick-appium/node_modules/.bin/appium" driver install mac2@4.3.6
       - name: Exercise actual answer window and fixture with XCTest
         if: ${{ !cancelled() && steps.driver.outcome == 'success' }}

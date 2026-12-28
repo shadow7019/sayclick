@@ -1,4 +1,5 @@
 """Measure local scheduling with synthetic JPEGs. Run with PYTHONPATH=tests:src."""
+
 import asyncio
 import json
 import resource
@@ -34,16 +35,24 @@ async def trial(live, changing):
                 await asyncio.sleep(0.002)
                 gaps.append((time.perf_counter() - tick - 0.002) * 1000)
         metrics = session.live.metrics if live else None
-        print(json.dumps({
-            "live": live, "changing": changing,
-            "p95_ms": round(statistics.quantiles(gaps, n=20)[18], 3),
-            "max_ms": round(max(gaps), 3),
-            "cpu_s": round(time.process_time() - cpu, 3),
-            "wall_s": round(time.perf_counter() - start, 3),
-            "process_peak_mb": round(resource.getrusage(0).ru_maxrss / (1e6 if sys.platform == "darwin" else 1024), 2),
-            "sent": metrics.frames_sent if metrics else None,
-            "skipped": metrics.frames_skipped if metrics else None,
-        }), flush=True)
+        print(
+            json.dumps(
+                {
+                    "live": live,
+                    "changing": changing,
+                    "p95_ms": round(statistics.quantiles(gaps, n=20)[18], 3),
+                    "max_ms": round(max(gaps), 3),
+                    "cpu_s": round(time.process_time() - cpu, 3),
+                    "wall_s": round(time.perf_counter() - start, 3),
+                    "process_peak_mb": round(
+                        resource.getrusage(0).ru_maxrss / (1e6 if sys.platform == "darwin" else 1024), 2
+                    ),
+                    "sent": metrics.frames_sent if metrics else None,
+                    "skipped": metrics.frames_skipped if metrics else None,
+                }
+            ),
+            flush=True,
+        )
     finally:
         await session.close()
 

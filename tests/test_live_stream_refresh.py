@@ -1,4 +1,5 @@
 """Synthetic frame pacing: same pixels on a new app must be sent as a full frame."""
+
 import asyncio
 from io import BytesIO
 from types import SimpleNamespace as NS
@@ -44,7 +45,8 @@ def test_full_frame_on_context_change_and_new_user_request():
     sent = []
     ring = Ring()
     agent = NS(
-        s=NS(ring=ring), backend=Backend(),
+        s=NS(ring=ring),
+        backend=Backend(),
         frame_gap=lambda: 0,
         _ref_context=lambda f: ("Safari" if f.seq < 3 else "Notes",),
         _target_frame_usable=lambda f: f.seq != 4,

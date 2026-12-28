@@ -43,7 +43,9 @@ def floor_asks(name: str) -> bool:
     t = parse_table(payload(dict(n=1, role="AXButton", title=name, x=2, y=2, w=24, h=8)))
     return (
         asyncio.run(
-            SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line("press #1", elements=t))
+            SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(
+                parse_line("press #1", elements=t)
+            )
         ).action
         == "confirm"
     )

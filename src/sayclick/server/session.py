@@ -789,13 +789,17 @@ class Session:
         except SpeechOff:
             await self.audio_error(
                 _fit("Pick a speech model in Settings > Voice.", "Voice is off. See Settings."),
-                ("Your model runs on this computer, so push to talk does not send your voice to a hosted "
-                 "speech service. Pick a speech model on this computer in Settings > Voice, or set stt to "
-                 "choose one. Nothing was sent. You can still type.")
+                (
+                    "Your model runs on this computer, so push to talk does not send your voice to a hosted "
+                    "speech service. Pick a speech model on this computer in Settings > Voice, or set stt to "
+                    "choose one. Nothing was sent. You can still type."
+                )
                 if egress.is_local("provider", self.cfg.provider, self.cfg)
-                else ("Push to talk has no active speech recognition model (it may be disabled or missing a key). "
-                      "Pick a speech model on this computer in Settings > Voice, or explicitly configure a hosted "
-                      "speech model and its key. No speech audio was sent. You can still type."),
+                else (
+                    "Push to talk has no active speech recognition model (it may be disabled or missing a key). "
+                    "Pick a speech model on this computer in Settings > Voice, or explicitly configure a hosted "
+                    "speech model and its key. No speech audio was sent. You can still type."
+                ),
                 fallback=True,
             )
         except AudioTooLong as exc:
@@ -936,9 +940,9 @@ class Session:
                 )
                 # A missing focus report is not evidence of an unlock. Wait
                 # for another application and then a post-hold screenshot.
-                if locked or (self.login_window and not any(
-                    isinstance(value, str) and value.strip() for value in (front, bundle)
-                )):
+                if locked or (
+                    self.login_window and not any(isinstance(value, str) and value.strip() for value in (front, bundle))
+                ):
                     if not self.login_window:
                         self.login_window = True
                         self.note_frames_held("macOS login window")
@@ -977,9 +981,11 @@ class Session:
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
                     self.resolve(d["confirm_id"], d["approved"] is True)
             case "computer.input.nack":
-                reason = {"user-input": "User input interrupted automation.",
-                          "escape": "Emergency stop requested.",
-                          "permission": "Computer control permission changed."}.get(str(d.get("scope")))
+                reason = {
+                    "user-input": "User input interrupted automation.",
+                    "escape": "Emergency stop requested.",
+                    "permission": "Computer control permission changed.",
+                }.get(str(d.get("scope")))
                 await self.stop(reason=reason)
                 if d.get("scope") == "escape":
                     await self.live_stop()  # Esc twice ends the live session too
@@ -1192,8 +1198,12 @@ class Session:
         fallback = getattr(cfg, "fallback_provider", "").strip()
         selected = provider or cfg.provider
         if (
-            planning and model is None and fallback and selected == cfg.provider
-            and fallback != selected and split_spec(fallback)[0] == split_spec(selected)[0]
+            planning
+            and model is None
+            and fallback
+            and selected == cfg.provider
+            and fallback != selected
+            and split_spec(fallback)[0] == split_spec(selected)[0]
             and split_spec(selected)[0] in {"gemini", "nim"}
             and split_spec(fallback)[1]
         ):
@@ -1411,8 +1421,12 @@ class Session:
             # A batch can require more than the ordinary 20/30 turns. Only
             # override the mode default; explicit user limits, wall-clock
             # timeout, repeat guard and Stop are unchanged.
-            if (routine is None and self.mode in {"drive", "background"}
-                    and self.cfg.max_turns == 0 and continuation_requested(t.title)):
+            if (
+                routine is None
+                and self.mode in {"drive", "background"}
+                and self.cfg.max_turns == 0
+                and continuation_requested(t.title)
+            ):
                 b.cfg.max_turns = -1
             await self.publish_tasks()
             await self.label("Thinking")
@@ -1470,7 +1484,8 @@ class Session:
                 if getattr(result, "failed_model", "") and result.commands:
                     self.tasks.note(
                         f"Processed {result.commands} commands before the failure. Results may be partial. "
-                        "Inspect the current screen before continuing; do not replay earlier actions.", t.id,
+                        "Inspect the current screen before continuing; do not replay earlier actions.",
+                        t.id,
                     )
                 self.stopped.add(t.id)
                 log(f"task {t.id} {result.status}: {message}")
@@ -1529,7 +1544,7 @@ class Session:
     INSTANT_ERRORS = {
         "open_scheme_refused": "only HTTP, HTTPS and mailto drafts are supported",
         "open_invalid_url": "check the link or mail address",
-        "open_not_found": "no unique app or existing folder by that name; specify its exact name, bundle identifier or folder path",
+        "open_not_found": "no app or folder uniquely matches that name. Specify its exact name, bundle identifier or folder path",
         "release_input_before_open": "release held keys or mouse buttons before changing apps",
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
@@ -1972,7 +1987,9 @@ class Session:
             if self.current:
                 self.stopped.add(self.current)
                 if notify:
-                    self.tasks.note((reason or "Task interrupted.") + " Check the current screen before resuming.", self.current)
+                    self.tasks.note(
+                        (reason or "Task interrupted.") + " Check the current screen before resuming.", self.current
+                    )
                 self.tasks.done(self.current)
                 self.current = None
         finally:
@@ -2117,9 +2134,11 @@ class Session:
                         # LocalDecider is a safety heuristic, not a vision model.
                         # Do not present its arbitrary defaults as screen predictions.
                         return [
-                            dict(asdict(Answer(q.name, q.kind, backend=decision.name)),
-                                 status="unsupported",
-                                 error="Configured offline checker cannot reason about screens. Select a vision-capable decider or inspect the screen with observe.")
+                            dict(
+                                asdict(Answer(q.name, q.kind, backend=decision.name)),
+                                status="unsupported",
+                                error="Configured offline checker cannot reason about screens. Select a vision-capable decider or inspect the screen with observe.",
+                            )
                             for q in questions
                         ]
                     answers = await decision.decide(questions, images=self.ring.latest())

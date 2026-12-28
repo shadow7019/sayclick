@@ -24,6 +24,7 @@ from sayclick.live.qwen import QwenOmniBackend
 from sayclick.server.session import Session
 from sayclick.types import Frame
 
+
 def test_make_backend_preserves_openai_live_speech_preference(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     backend = make_backend("openai-realtime:gpt-realtime-2.1", Config(), speak=True)
@@ -598,8 +599,10 @@ def test_live_worker_failure_ends_session_without_replay(lane):
         s, _ = local_session()
         await s.live_start()
         a = s.live
+
         async def broken():
             raise ConnectionError("test transport failure")
+
         try:
             job = s.job = asyncio.create_task(asyncio.Event().wait())
             await a._supervise(lane, broken)
@@ -625,8 +628,7 @@ def test_live_reference_rejects_changed_target_and_display():
             key = result["ref"]
             assert a._valid_ref(key) is not None
             original = s.ring.newest()
-            s.ring.push(Frame(original.jpeg, original.width, original.height, s.clock.now(),
-                              meta={"display": "other"}))
+            s.ring.push(Frame(original.jpeg, original.width, original.height, s.clock.now(), meta={"display": "other"}))
             assert a._valid_ref(key) is None
             rejected = await a.tool_act([f"click @{key}"])
             assert not rejected["ok"] and "stale ref" in rejected["error"]
@@ -1613,21 +1615,31 @@ def test_live_full_answers_and_duplicate_final_messages():
 
 def test_gemini_prefers_one_transcript_source_with_text_fallback():
     b = GeminiLiveBackend(api_key="k")
-    b.session = StubGeminiSession([
-        {"serverContent": {"modelTurn": {"parts": [{"text": "Okay, "}]}}},
-        {"serverContent": {"outputTranscription": {"text": "Okay, "}}},
-        {"serverContent": {"modelTurn": {"parts": [{"text": "understood."}]},
-                           "outputTranscription": {"text": "understood."}, "turnComplete": True}},
-        {"serverContent": {"modelTurn": {"parts": [{"text": "Text-only answer."}]}, "turnComplete": True}},
-    ])
+    b.session = StubGeminiSession(
+        [
+            {"serverContent": {"modelTurn": {"parts": [{"text": "Okay, "}]}}},
+            {"serverContent": {"outputTranscription": {"text": "Okay, "}}},
+            {
+                "serverContent": {
+                    "modelTurn": {"parts": [{"text": "understood."}]},
+                    "outputTranscription": {"text": "understood."},
+                    "turnComplete": True,
+                }
+            },
+            {"serverContent": {"modelTurn": {"parts": [{"text": "Text-only answer."}]}, "turnComplete": True}},
+        ]
+    )
 
     async def run():
         return [e async for e in b.events()]
 
     events = asyncio.run(run())
     assert [(e.kind, e.text) for e in events if e.kind in ("transcript_out", "turn_complete")] == [
-        ("transcript_out", "Okay, "), ("transcript_out", "understood."), ("turn_complete", ""),
-        ("transcript_out", "Text-only answer."), ("turn_complete", ""),
+        ("transcript_out", "Okay, "),
+        ("transcript_out", "understood."),
+        ("turn_complete", ""),
+        ("transcript_out", "Text-only answer."),
+        ("turn_complete", ""),
     ]
 
 
@@ -1767,8 +1779,7 @@ def test_live_connect_does_not_block_planner_ack_or_survive_close(monkeypatch):
             await s.receive(msg)
             s.cmd_id = "test"
             ack = s.pending["test"] = asyncio.get_running_loop().create_future()
-            await s.receive(json.dumps({"type": "computer.command.results",
-                                        "data": {"results": [{"cmd_id": "test"}]}}))
+            await s.receive(json.dumps({"type": "computer.command.results", "data": {"results": [{"cmd_id": "test"}]}}))
             assert ack.done()
             await s.receive(json.dumps({"type": "live.stop", "data": {}}))
             assert s.live is None and not s.job.done()

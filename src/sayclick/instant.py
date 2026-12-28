@@ -285,8 +285,12 @@ def match(
             # not reinterpret it as an application or silently trim the URL.
             if quoted.endswith(".") and (instant_link(quoted[:-1]) or "").startswith("https://"):
                 return None
-            if (quoted and len(quoted) <= MAX_LINK_CHARS and quoted.isprintable()
-                    and not re.search(r"\b(?:tab|window)$", quoted, re.I)):
+            if (
+                quoted
+                and len(quoted) <= MAX_LINK_CHARS
+                and quoted.isprintable()
+                and not re.search(r"\b(?:tab|window)$", quoted, re.I)
+            ):
                 return Intent("open", text=quoted)
             return None
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()

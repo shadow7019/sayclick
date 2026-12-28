@@ -105,7 +105,9 @@ async def keyed_check(key: str) -> int:
     async for chunk in p.stream([Message("user", "Reply with the two words: sayclick works")], max_tokens=64):
         out += chunk
     print(f"   streamed reply: {out.strip()[:120]!r}")
-    print(f"   usage: in={p.timing.input_tokens} out={p.timing.output_tokens} ms-to-first-token={p.timing.ms_to_first_token}")
+    print(
+        f"   usage: in={p.timing.input_tokens} out={p.timing.output_tokens} ms-to-first-token={p.timing.ms_to_first_token}"
+    )
     if not out.strip():
         print("   !! empty reply")
         return 1
@@ -114,8 +116,10 @@ async def keyed_check(key: str) -> int:
     # a non-Nemotron model just ignores chat_template_kwargs).
     p2 = get_provider(f"nim:{chosen}")
     payload = p2.payload([Message("user", "hi")], [], 64)
-    print(f"   payload chat_template_kwargs on nemotron-named model: "
-          f"{payload.get('chat_template_kwargs') if 'nemotron' in chosen.lower() else 'not sent (not a Nemotron id)'}")
+    print(
+        f"   payload chat_template_kwargs on nemotron-named model: "
+        f"{payload.get('chat_template_kwargs') if 'nemotron' in chosen.lower() else 'not sent (not a Nemotron id)'}"
+    )
     print("   OK: keyed streaming through Sayclick's NIM provider works")
     return 0
 

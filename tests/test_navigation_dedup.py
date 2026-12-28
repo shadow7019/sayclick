@@ -1,4 +1,5 @@
 """Focused tests for navigation idempotency without running a real browser."""
+
 from types import SimpleNamespace
 
 from sayclick.navigation import NavigationLedger, multiple_tabs_requested, url_key

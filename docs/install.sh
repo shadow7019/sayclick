@@ -66,7 +66,11 @@ release_base() {
 # Returns non-zero instead of exiting, so the macOS path can fall back to a
 # source build when there is no release to download yet.
 fetch() {
-  curl -fsSL --proto '=https,file' --proto-redir '=https' --retry 2 -o "$2" "$1"
+  # Some curl builds return success for a missing file:// URL with
+  # --retry. Local mirrors need no retries. Require an output file too.
+  retries=2
+  case "$1" in file://*) retries=0 ;; esac
+  curl -fsSL --proto '=https,file' --proto-redir '=https' --retry "$retries" -o "$2" "$1" && [ -f "$2" ]
 }
 
 sha256_of() {
@@ -95,12 +99,6 @@ verify() {
 
 # Returns non-zero when a download fails (e.g. no release yet). A checksum
 # problem still exits via verify: that is never a reason to fall back.
-# The control flow is written with explicit "if !" blocks, never bare
-# "cmd || return 1": /bin/sh on macOS is bash 3.2, and under it a failing
-# command before "|| return 1" inside a function invoked in a condition can
-# keep the function running (observed: two 404s, then verify failed on a
-# missing SHA256SUMS instead of falling back to a source build). A command
-# tested inside "if !" never trips set -e in any shell, old or new.
 download_checked() {
   TMP=$(mktemp -d "${TMPDIR:-/tmp}/sayclick-install.XXXXXX")
   say "Downloading $1"

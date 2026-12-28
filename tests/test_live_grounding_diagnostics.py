@@ -1,4 +1,5 @@
 """Focused grounding and delegation checks; no screen capture or API credentials."""
+
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -33,6 +34,7 @@ def test_ax_failure_falls_back_and_provider_error_is_not_a_miss():
             assert "API key" in str(exc) and "private" not in str(exc)
         else:
             raise AssertionError("provider failure treated as not found")
+
     asyncio.run(run())
 
 
@@ -48,14 +50,21 @@ def test_configured_unavailable_grounder_reports_error_but_ax_still_works():
             pass
         else:
             raise AssertionError("missing configured grounder was hidden")
+
     asyncio.run(run())
 
 
 def test_steer_uses_only_new_final_user_words():
     async def run():
         s = SimpleNamespace(current=7, steer=AsyncMock(return_value=True))
-        agent = SimpleNamespace(s=s, delegated_task_id=7, final_user_text="Actually, use Safari",
-                                user_utterance=3, delegate_started_utterance=2, last_steered_utterance=0)
+        agent = SimpleNamespace(
+            s=s,
+            delegated_task_id=7,
+            final_user_text="Actually, use Safari",
+            user_utterance=3,
+            delegate_started_utterance=2,
+            last_steered_utterance=0,
+        )
         assert (await LiveAgent.tool_task(agent, "steer", "model generated instruction"))["ok"]
         s.steer.assert_awaited_once_with("Actually, use Safari")
         assert not (await LiveAgent.tool_task(agent, "steer"))["ok"]
@@ -63,4 +72,5 @@ def test_steer_uses_only_new_final_user_words():
         agent.user_utterance = 4
         assert not (await LiveAgent.tool_task(agent, "steer"))["ok"]
         assert s.steer.await_count == 1
+
     asyncio.run(run())

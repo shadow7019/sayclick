@@ -1,4 +1,5 @@
 """Focused quota and direct navigation recovery tests (no hosted API calls)."""
+
 from types import SimpleNamespace
 
 from sayclick.navigation import NavigationLedger

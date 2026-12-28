@@ -85,7 +85,7 @@ def test_observe_reports_geometry_and_clears_stale_app():
             assert got["frame_age_ms"] >= 0 and got["frontmost_app"] == "Safari"
             await s.receive(json.dumps({"type": "client.state", "data": {}}))
             assert (await s.call("observe"))["frontmost_app"] is None
-            answer, = await s.call("decide", questions=[QUESTION])
+            (answer,) = await s.call("decide", questions=[QUESTION])
             assert answer["status"] == "unsupported" and answer["probability"] is None
         finally:
             await s.close()

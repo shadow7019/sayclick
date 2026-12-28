@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check the exact selected Gemini/NIM model against synthetic images only."""
+
 from __future__ import annotations
 
 import argparse

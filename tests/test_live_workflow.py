@@ -1,4 +1,5 @@
 """Cross-lane continuity with a scripted planner and a recording executor."""
+
 import asyncio
 from io import BytesIO
 
@@ -45,7 +46,10 @@ def test_38_selections_and_advances_have_one_owner(mode):
                 session.live.feed_audio(bytes(960))
                 await session.live._on_event(LiveEvent("activity", active=True))
                 await session.live._on_event(LiveEvent("activity", active=False))
-            await asyncio.sleep(0.002)
+                # Let each connection deliver its first media before the next toggle.
+                async with asyncio.timeout(3):
+                    while not (session.live.metrics.audio_s and session.live.metrics.frames_sent):
+                        await asyncio.sleep(0.005)
             return result
 
         planner.executor.execute = record

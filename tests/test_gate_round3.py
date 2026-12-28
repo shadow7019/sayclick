@@ -154,7 +154,13 @@ def test_release_all_with_no_mouse_held_runs(monkeypatch):
 @pytest.mark.parametrize("key", ["down", "escape", "cmd+n", "up", "pagedown"])
 def test_return_after_any_key_press_asks_with_an_old_report(monkeypatch, key):
     ran, asked = run(monkeypatch, [SEARCH], [f'press {key}\npress return\ndone "x"\n'], focus=FIELD)
-    assert asked == ["press return (the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)"] and "press return" not in ran
+    assert (
+        asked
+        == [
+            "press return (the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)"
+        ]
+        and "press return" not in ran
+    )
 
 
 def test_a_lone_modifier_does_not_move_focus(monkeypatch):
@@ -165,7 +171,13 @@ def test_a_lone_modifier_does_not_move_focus(monkeypatch):
 # ------------------------------------------------ F4: typed text with unknown focus
 def test_tab_then_typing_with_a_space_asks(monkeypatch):
     ran, asked = run(monkeypatch, [SEARCH], ['press tab\ntype "Bob Smith"\ndone "x"\n'], focus=FIELD)
-    assert asked == ['type "Bob Smith" (the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)'] and 'type "Bob Smith"' not in ran
+    assert (
+        asked
+        == [
+            'type "Bob Smith" (the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)'
+        ]
+        and 'type "Bob Smith"' not in ran
+    )
 
 
 def test_typing_into_a_known_field_runs(monkeypatch):
@@ -176,7 +188,9 @@ def test_typing_into_a_known_field_runs(monkeypatch):
 def test_a_tab_inside_typed_text_then_a_space_asks():
     t = parse_table(payload(SEARCH))
     v = asyncio.run(
-        SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line('type #3 "Bob\\t x"', elements=t))
+        SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(
+            parse_line('type #3 "Bob\\t x"', elements=t)
+        )
     )
     assert v.action == "confirm" and v.reason == "the focused element is unknown"
 
@@ -233,7 +247,9 @@ def test_a_report_read_before_the_last_focus_move_does_not_count(monkeypatch):
         step_done=0.0,
         delay_s=0.05,
     )
-    assert asked == ["press return (the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)"]
+    assert asked == [
+        "press return (the focused element is unknown: grant Sayclick Accessibility in System Settings > Privacy & Security)"
+    ]
 
 
 def test_a_report_read_after_the_last_focus_move_counts(monkeypatch):
@@ -274,7 +290,11 @@ def test_a_report_read_after_the_last_focus_move_counts(monkeypatch):
 )
 def test_disguised_risk_words_still_ask(name):
     t = parse_table(payload(el(7, "AXButton", name, 2, 2)))
-    v = asyncio.run(SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(parse_line("press #7", elements=t)))
+    v = asyncio.run(
+        SafetyGate(FakeDecider({"risk": 0}), hands_free=False, platform="macos").check(
+            parse_line("press #7", elements=t)
+        )
+    )
     assert v.action == "confirm", name
     assert risky(name), name
 

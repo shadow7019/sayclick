@@ -350,7 +350,9 @@ def run_replay(as_host) -> dict[str, str]:
                     # replay guards the rules, not the default (the default
                     # flipped to True in 0.4.2; tests/test_hands_free.py owns
                     # the default).
-                    g = SafetyGate(FakeDecider({"risk": score}), confirmations=confirmations, hands_free=False, platform=p)
+                    g = SafetyGate(
+                        FakeDecider({"risk": score}), confirmations=confirmations, hands_free=False, platform=p
+                    )
                     kw = dict(kw)
                     context = kw.pop("context", "")
                     v = g.ordered_verdict(cmd, await g.assess(cmd, None, context, **kw))

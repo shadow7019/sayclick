@@ -108,7 +108,9 @@ STOP = {
     "tap",
 }
 INTERACTIVE = (
-    TEXT_ROLES | BUTTON_ROLES | {"AXCell", "AXRow", "AXMenuBarItem", "AXDisclosureTriangle", "AXImage", "AXStaticText", "AXSlider", "AXSwitch"}
+    TEXT_ROLES
+    | BUTTON_ROLES
+    | {"AXCell", "AXRow", "AXMenuBarItem", "AXDisclosureTriangle", "AXImage", "AXStaticText", "AXSlider", "AXSwitch"}
 )
 
 
@@ -116,7 +118,9 @@ def words(text: str) -> list[str]:
     out = []
     # Keep combining marks in scripts such as Hindi as part of the word.
     normalized = unicodedata.normalize("NFKC", text).casefold()
-    tokens = "".join(ch if ch.isalnum() or unicodedata.category(ch).startswith("M") else " " for ch in normalized).split()
+    tokens = "".join(
+        ch if ch.isalnum() or unicodedata.category(ch).startswith("M") else " " for ch in normalized
+    ).split()
     for w in tokens:
         out.append(w[:-1] if w.isascii() and len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
     return out
@@ -145,12 +149,21 @@ def live_frame_context(session, frame: Frame) -> tuple:
     state = getattr(session, "state", {})
     display = frame.display
     geometry = (
-        display.display_id, display.x, display.y, display.width_pt, display.height_pt, display.scale
-    ) if display is not None else None
+        (display.display_id, display.x, display.y, display.width_pt, display.height_pt, display.scale)
+        if display is not None
+        else None
+    )
     return (
-        frame.width, frame.height, geometry, frame.meta.get("display"),
-        repr(frame.meta.get("region")), frame.meta.get("scale"), frame.meta.get("hold_generation"),
-        getattr(session, "target_app", None), state.get("frontmost_app"), state.get("frontmost_bundle"),
+        frame.width,
+        frame.height,
+        geometry,
+        frame.meta.get("display"),
+        repr(frame.meta.get("region")),
+        frame.meta.get("scale"),
+        frame.meta.get("hold_generation"),
+        getattr(session, "target_app", None),
+        state.get("frontmost_app"),
+        state.get("frontmost_bundle"),
     )
 
 
@@ -175,7 +188,9 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) ->
         s = 0.6 if roles else 0.0
     else:
         hit = sum(
-            1 for w in target_words if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if min(len(w), len(x)) >= 4)
+            1
+            for w in target_words
+            if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if min(len(w), len(x)) >= 4)
         )
         # Partial names cannot justify a deterministic coordinate click.
         if hit != len(target_words):
@@ -227,8 +242,12 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
         content = [w for w in content if w != "browser"]
         tabs = []
         for c in candidates:
-            if (c.get("role") not in ROLE_WORDS["tab"] or c.get("enabled") is False
-                    or c.get("w", 0) <= 0 or c.get("h", 0) <= 0):
+            if (
+                c.get("role") not in ROLE_WORDS["tab"]
+                or c.get("enabled") is False
+                or c.get("w", 0) <= 0
+                or c.get("h", 0) <= 0
+            ):
                 continue
             names = [set(words(str(c.get(k) or ""))) for k in ("title", "label", "placeholder")]
             if not content or any(set(content) <= name for name in names):
@@ -292,11 +311,12 @@ def navigation_controls(candidates, width: int, height: int, limit: int = 40) ->
         if any(type(n) not in (int, float) or not math.isfinite(n) for n in coords):
             continue
         x, y, w, h = coords
-        if not (0 <= x < width and 0 <= y < height and w > 0 and h > 0
-                and x + w / 2 < width and y + h / 2 < height):
+        if not (0 <= x < width and 0 <= y < height and w > 0 and h > 0 and x + w / 2 < width and y + h / 2 < height):
             continue
-        name = "" if role == "AXSecureTextField" else next(
-            (str(c[k]) for k in ("title", "label", "placeholder", "help", "ancestor") if c.get(k)), ""
+        name = (
+            ""
+            if role == "AXSecureTextField"
+            else next((str(c[k]) for k in ("title", "label", "placeholder", "help", "ancestor") if c.get(k)), "")
         )
         name = " ".join("".join(ch for ch in name if ch.isprintable()).split())[:120]
         if not name and role not in TEXT_ROLES:
@@ -427,8 +447,9 @@ class Resolver:
         latest = self.frame()
         return self._usable(latest) and (self.context is None or self._snapshot(latest) == context)
 
-    def _found(self, c: dict, via: str, t0: float, score: float,
-               frame: Frame | None = None, context: tuple | None = None) -> Found:
+    def _found(
+        self, c: dict, via: str, t0: float, score: float, frame: Frame | None = None, context: tuple | None = None
+    ) -> Found:
         return Found(
             int(c["x"] + c["w"] / 2),
             int(c["y"] + c["h"] / 2),
@@ -437,13 +458,16 @@ class Resolver:
             (time.perf_counter() - t0) * 1000,
             score,
             c.get("role", ""),
-            frame=frame, context=context,
+            frame=frame,
+            context=context,
         )
 
     async def _choose(self, target: str, cands: list[dict]) -> dict | None:
         from ..decide.base import Question
 
-        usable = [c for c in cands if c.get("enabled") is not False and c.get("w", 0) > 0 and c.get("h", 0) > 0][: self.max_choices]
+        usable = [c for c in cands if c.get("enabled") is not False and c.get("w", 0) > 0 and c.get("h", 0) > 0][
+            : self.max_choices
+        ]
         if not usable:
             return None
         # Reading order, numbered, so "second" and "below X" are answerable.
@@ -533,8 +557,12 @@ class Resolver:
             if remaining <= 0:
                 break
             await self._wait_for_retry(target, previous, min(AX_POLL_S, remaining), seq)
-        if (cands and self.chooser is not None and getattr(self.chooser, "offline", False) is not True
-                and "tab" not in words(target)):
+        if (
+            cands
+            and self.chooser is not None
+            and getattr(self.chooser, "offline", False) is not True
+            and "tab" not in words(target)
+        ):
             c = await self._choose(target, cands)
             if c is not None and self._still_current(ax_context):
                 self.stats["ax_choice"] += 1
@@ -548,14 +576,24 @@ class Resolver:
             except GroundingUnavailable:
                 raise
             except TimeoutError:
-                raise GroundingUnavailable("vision grounder timed out; check the current screen and connection") from None
+                raise GroundingUnavailable(
+                    "vision grounder timed out; check the current screen and connection"
+                ) from None
             except Exception:
-                raise GroundingUnavailable("vision grounder failed; check model image support, API key and access") from None
+                raise GroundingUnavailable(
+                    "vision grounder failed; check model image support, API key and access"
+                ) from None
             if pt and self._still_current(visual_context):
                 self.stats["grounder"] += 1
                 return Found(
-                    pt[0], pt[1], target, f"grounder:{self.grounder.name}", (time.perf_counter() - t0) * 1000, 0.7,
-                    frame=frame, context=visual_context,
+                    pt[0],
+                    pt[1],
+                    target,
+                    f"grounder:{self.grounder.name}",
+                    (time.perf_counter() - t0) * 1000,
+                    0.7,
+                    frame=frame,
+                    context=visual_context,
                 )
         if self.grounder_error:
             raise GroundingUnavailable(self.grounder_error)
