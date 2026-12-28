@@ -71,3 +71,23 @@ async def centers(frame, normalized):
     except Exception:
         # Unsupported OS, unavailable Vision service or bad frame. Keep visual planning.
         return ""
+
+
+class LabelCache:
+    """One successful masked OCR result per planner. Never serialize to frame metadata."""
+
+    def __init__(self):
+        self.key = None
+        self.value = ""
+        self.hits = 0
+
+    async def read(self, frame, normalized):
+        key = (frame.jpeg, frame.width, frame.height, normalized)
+        if key == self.key:
+            self.hits += 1
+            return self.value
+        self.key, self.value = None, ""
+        value = await centers(frame, normalized)
+        if value:
+            self.key, self.value = key, value
+        return value

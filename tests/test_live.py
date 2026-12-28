@@ -251,7 +251,14 @@ def test_openai_crops_keep_a_full_screen_in_context(limit, expected):
     async def run():
         session = Mock()
         session.ring.wait_for = AsyncMock(side_effect=frames)
-        session.ring.newest.side_effect = frames
+
+        # Reading the latest frame twice must not advance the capture stream.
+        async def advance(*args, **kwargs):
+            session.ring.newest.return_value = await incoming(*args, **kwargs)
+            return session.ring.newest.return_value
+
+        incoming = session.ring.wait_for
+        session.ring.wait_for = advance
         session.clock.now.return_value = 1.0
         session.state = {}
         session.frame_hold.return_value = None  # no frame is held
@@ -1849,6 +1856,30 @@ def test_idle_reader_remains_available_during_live_connect_and_close(monkeypatch
                 assert s.live is None
         finally:
             release.set()
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_live_verification_invalidated_by_small_selection_change():
+    async def run():
+        s, _ = local_session()
+
+        async def decide(*args, **kwargs):
+            screen = Image.new("RGB", (1280, 831), "black")
+            screen.paste("white", (120, 100, 124, 104))
+            data = BytesIO()
+            screen.save(data, "JPEG")
+            s.ring.push(Frame(data.getvalue(), 1280, 831, s.clock.now()))
+            return [Mock(probability=0.99)]
+
+        try:
+            verifier = Mock()
+            verifier.decide = decide
+            agent = LiveAgent(s, FakeLiveBackend(), None, verifier)
+            result = await agent.tool_check("Is the box unchecked?")
+            assert not result["ok"] and "changed" in result["error"]
+        finally:
             await s.close()
 
     asyncio.run(run())

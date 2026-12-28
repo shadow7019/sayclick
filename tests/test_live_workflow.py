@@ -1,6 +1,7 @@
 """Cross-lane continuity with a scripted planner and a recording executor."""
 
 import asyncio
+import json
 from io import BytesIO
 
 import pytest
@@ -13,7 +14,7 @@ from test_brain import DISPLAY, _clicks, _live
 from test_live import local_session
 
 
-@pytest.mark.parametrize("mode", ["standard", "live", "toggle"])
+@pytest.mark.parametrize("mode", ["standard", "live", "toggle", "pause", "stop_paused"])
 def test_38_selections_and_advances_have_one_owner(mode):
     async def run():
         session, _ = local_session()
@@ -38,6 +39,8 @@ def test_38_selections_and_advances_have_one_owner(mode):
                 return result
             actions.append(cmd.raw)
             push()
+            if mode in {"pause", "stop_paused"} and len(actions) == 9:
+                await session.receive(json.dumps({"type": "task.pause", "data": {"task_id": session.current}}))
             if mode == "toggle" and len(actions) in (5, 21, 55):
                 await session.live_stop()
                 await session.live_start()
@@ -64,9 +67,29 @@ def test_38_selections_and_advances_have_one_owner(mode):
                 task = await session.live.tool_task("delegate", objective)
             job = session.job
             async with asyncio.timeout(15):
+                if mode in {"pause", "stop_paused"}:
+                    while planner.phase != "paused":
+                        await asyncio.sleep(0.005)
+                    status = await session.call("task_status", id=task["task_id"])
+                    assert status["paused"] and status["phase"] == "paused"
+                    await session.live_stop()
+                    assert len(actions) == 9 and not job.done()
+                    if mode == "stop_paused":
+                        await session.stop()
+                        status = await session.call("task_status", id=task["task_id"])
+                        assert status["outcome"] == "stopped" and job.done() and _clicks(backend) == 9
+                        return
+                    with pytest.raises(ValueError):
+                        await session.receive(
+                            json.dumps({"type": "task.resume", "data": {"task_id": task["task_id"] + 1}})
+                        )
+                    assert not planner.resume_gate.is_set()
+                    await session.receive(json.dumps({"type": "task.resume", "data": {"task_id": task["task_id"]}}))
+                    push()
                 await job
             status = await session.call("task_status", id=task["task_id"])
             assert status["outcome"] == "completed", status
+            assert status["phase"] == "completed" and status["progress"]["turn"] == 78
             assert session.job is job and actions == expected and _clicks(backend) == 76
             assert all(a.metrics.audio_s > 0 and a.metrics.frames_sent > 0 for a in agents)
         finally:

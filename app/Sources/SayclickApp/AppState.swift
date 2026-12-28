@@ -340,6 +340,12 @@ final class AppState: ObservableObject {
     @Published var status: ConnectionStatus = .off
     @Published var label: BuddyState = .idle
     @Published var tasks: [TaskRecord] = []
+    @Published var plannerControl: (run: String, id: String, paused: Bool)?
+
+    func togglePlanner(_ run: String) {
+        guard let control = plannerControl, control.run == run, current?.run == run else { return }
+        session?.taskAction(control.paused ? EventType.taskResume : EventType.taskPause, id: control.id)
+    }
     @Published var draft = ""
     @Published var listening = false
     @Published var live = false
@@ -1003,6 +1009,7 @@ final class AppState: ObservableObject {
         s.events.connected = { [weak self, weak s] created in
             guard let self, let s, self.session === s else { return }
             self.status = .connected
+            self.plannerControl = nil
             self.brainSession = created.session
             self.brainReportsVoiceLocal = created.voice_local
             self.brainReportsDecider = created.decider
@@ -1604,6 +1611,12 @@ final class AppState: ObservableObject {
     // MARK: - Task bookkeeping
 
     func taskUpdated(_ t: TaskUpdated) {
+        let run = TaskBook.run(session: brainSession, task: t.task_id)
+        if t.state == "active", let paused = t.paused {
+            plannerControl = (run, t.task_id, paused)
+        } else if plannerControl?.run == run {
+            plannerControl = nil
+        }
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),

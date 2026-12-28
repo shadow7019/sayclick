@@ -112,3 +112,11 @@ def test_changing_screen_allows_long_batch():
     _screen_moves_after_each_action(brain)
     result = asyncio.run(brain.run("Complete all 38 items"))
     assert result.status == "max_turns" and _clicks(backend) == 7
+
+
+def test_old_selection_claim_cannot_verify_a_new_page():
+    brain, _, backend, _ = _live(['click 10 10\ndone "D"\n', 'done "Verified: D selected"\n'], max_turns=2)
+    brain.decider = LocalDecider()
+    _screen_moves_after_each_action(brain, change_on_done=True)
+    result = asyncio.run(brain.run("Select the requested option"))
+    assert result.status == "unverified" and _clicks(backend) == 1

@@ -9,6 +9,8 @@ public enum EventType {
     public static let commandResults = "computer.command.results"
     public static let inputNack = "computer.input.nack"
     public static let taskActivate = "task.activate"
+    public static let taskPause = "task.pause"
+    public static let taskResume = "task.resume"
     public static let taskDismiss = "task.dismiss"
     public static let taskFinish = "task.finish"
     public static let confirmReply = "confirm.reply"
@@ -661,6 +663,7 @@ public struct NamedRoutine: Codable, Equatable, Sendable {
 }
 
 public struct TaskUpdated: Codable, Equatable, Sendable {
+    public var paused: Bool? = nil
     public var routine: RoutinePlan? = nil
     public var task_id: String
     public var state: String
@@ -687,6 +690,7 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
         } else {
             task_id = String(try c.decode(Int.self, forKey: .task_id))
         }
+        paused = try c.decodeIfPresent(Bool.self, forKey: .paused)
         state = try c.decode(String.self, forKey: .state)
         title = (try? c.decode(String.self, forKey: .title)) ?? ""
         if let list = try? c.decode([String].self, forKey: .notes) {

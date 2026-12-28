@@ -9,6 +9,7 @@ on:
       - 'src/**'
       - 'scripts/install.sh'
       - 'scripts/ci/macos_gui_smoke.py'
+      - 'scripts/ci/appium/**'
       - '.github/workflows/macos-gui.yml'
       - 'pyproject.toml'
   workflow_dispatch:
@@ -52,18 +53,17 @@ jobs:
         id: driver
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
-          export APPIUM_HOME="$RUNNER_TEMP/sayclick-appium-home"
           mkdir -p "$RUNNER_TEMP/sayclick-appium"
           cp scripts/ci/appium/package*.json "$RUNNER_TEMP/sayclick-appium/"
           npm ci --prefix "$RUNNER_TEMP/sayclick-appium" --no-audit --no-fund
-          "$RUNNER_TEMP/sayclick-appium/node_modules/.bin/appium" driver install mac2@4.3.6
+          cd "$RUNNER_TEMP/sayclick-appium"
+          node_modules/.bin/appium driver list --installed
       - name: Exercise actual answer window and fixture with XCTest
         if: ${{ !cancelled() && steps.driver.outcome == 'success' }}
         shell: bash
         run: |
-          export APPIUM_HOME="$RUNNER_TEMP/sayclick-appium-home"
           mkdir -p gui-results/appium
-          "$RUNNER_TEMP/sayclick-appium/node_modules/.bin/appium" --address 127.0.0.1 --port 4723 > gui-results/appium/server.log 2>&1 &
+          (cd "$RUNNER_TEMP/sayclick-appium" && exec node_modules/.bin/appium --address 127.0.0.1 --port 4723) > gui-results/appium/server.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           python scripts/ci/macos_gui_smoke.py appium --output gui-results/appium

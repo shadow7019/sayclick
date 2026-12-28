@@ -23,6 +23,8 @@ pub mod ev {
     pub const COMMAND_RESULTS: &str = "computer.command.results";
     pub const INPUT_NACK: &str = "computer.input.nack";
     pub const TASK_ACTIVATE: &str = "task.activate";
+    pub const TASK_PAUSE: &str = "task.pause";
+    pub const TASK_RESUME: &str = "task.resume";
     pub const TASK_DISMISS: &str = "task.dismiss";
     pub const TASK_FINISH: &str = "task.finish";
     pub const CONFIRM_REPLY: &str = "confirm.reply";
@@ -57,13 +59,15 @@ pub mod ev {
     pub const AX_QUERY: &str = "ax.query";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 19] = [
+pub const CLIENT_TO_BRAIN: [&str; 21] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
     ev::COMMAND_RESULTS,
     ev::INPUT_NACK,
     ev::TASK_ACTIVATE,
+    ev::TASK_PAUSE,
+    ev::TASK_RESUME,
     ev::TASK_DISMISS,
     ev::TASK_FINISH,
     ev::CONFIRM_REPLY,

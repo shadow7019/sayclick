@@ -12,7 +12,7 @@ Mac. Pushes to the improvement branch that affect the app or brain run it.
 2. Run Sayclick's existing native `--self-test` with isolated settings and the
    scripted Demo provider. Assert that the disclosure gate holds, the Demo
    task completes, and the three onboarding PNGs are generated.
-3. Run pinned Appium 3.1.2 with Mac2 4.3.6 (Apple XCTest), bound to loopback.
+3. Run pinned Appium 4.1.0 with Mac2 5.7.0 (Apple XCTest), bound to loopback.
    Search in the synthetic FixtureApp, select the second result, and cancel a
    synthetic confirmation. This verifies the test driver itself, **not** the
    Sayclick agent's navigation.

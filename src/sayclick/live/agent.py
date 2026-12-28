@@ -205,24 +205,26 @@ def _prepare_frame(jpeg: bytes, prev: Image.Image | None):
     return img, *diff_box(prev, img)
 
 
+def _verification_changed(before: bytes, after: bytes) -> bool:
+    with Image.open(BytesIO(before)) as a, Image.open(BytesIO(after)) as b:
+        return diff_box(a.convert("RGB"), b.convert("RGB"))[1] is not None
+
+
 def diff_box(
     prev: Image.Image | None, cur: Image.Image, threshold: int = 24
 ) -> tuple[float, tuple[int, int, int, int] | None]:
     """(changed fraction 0..1, bounding box in `cur` pixels) between frames."""
     if prev is None or prev.size != cur.size:
         return 1.0, (0, 0, cur.width, cur.height)
-    w = 160
-    h = max(1, round(cur.height * w / cur.width))
-    a = prev.convert("L").resize((w, h))
-    b = cur.convert("L").resize((w, h))
-    d = ImageChops.difference(a, b).point(lambda v: 255 if v > threshold else 0)
-    box = d.getbbox()
+    # Downsampling first can erase checkbox ticks and equal-luminance
+    # selection colors. Keep image operations in Pillow's native loops.
+    delta = ImageChops.difference(prev, cur)
+    mask = delta.point([255 if i > threshold else 0 for i in range(256)] * len(delta.getbands()))
+    box = mask.getbbox()
     if box is None:
         return 0.0, None
-    sx, sy = cur.width / w, cur.height / h
-    full = (int(box[0] * sx), int(box[1] * sy), int(box[2] * sx) + 1, int(box[3] * sy) + 1)
-    frac = (box[2] - box[0]) * (box[3] - box[1]) / (w * h)
-    return frac, full
+    left, top, right, bottom = box
+    return (right - left) * (bottom - top) / (cur.width * cur.height), box
 
 
 QUEUED_AFTER_DENY = "skipped: an earlier action was denied, so this one did not run"
@@ -574,7 +576,15 @@ class LiveAgent:
             ):
                 send, note = await asyncio.to_thread(self._crop, f, img, box)
             # A hold, app switch or display remap can land during CPU work.
-            if not self._target_frame_usable(f) or context != self._ref_context(f) or epoch != self._full_refresh_epoch:
+            newest = ring.newest()
+            if (
+                newest is None
+                or not self._target_frame_usable(f)
+                or not self._target_frame_usable(newest)
+                or context != self._ref_context(newest)
+                or context != self._ref_context(f)
+                or epoch != self._full_refresh_epoch
+            ):
                 self.metrics.frames_skipped += 1
                 continue
             if await self.backend.send_frame(send, note):
@@ -1204,16 +1214,23 @@ class LiveAgent:
             latest = self.s.ring.newest()
             if latest is None or not usable(latest) or self.frame_held(frame) or self._ref_context(latest) != context:
                 return {"ok": False, "error": "screen changed or is held; check again"}
+            # Even a tiny selection tick can reverse a verdict. Compare
+            # off-loop and recheck ownership after yielding to the worker.
             if latest.jpeg != frame.jpeg:
                 try:
-                    with Image.open(BytesIO(frame.jpeg)) as before, Image.open(BytesIO(latest.jpeg)) as after:
-                        a = before.convert("L").resize((160, 100))
-                        b = after.convert("L").resize((160, 100))
-                        changed = sum(ImageChops.difference(a, b).histogram()[25:]) / (160 * 100)
-                    if changed > 0.05:
-                        return {"ok": False, "error": "screen changed during verification; check the current screen"}
-                except Exception:
+                    changed = await asyncio.to_thread(_verification_changed, frame.jpeg, latest.jpeg)
+                except (OSError, ValueError, Image.DecompressionBombError):
                     return {"ok": False, "error": "could not compare verification frames; check again"}
+                current = self.s.ring.newest()
+                if (
+                    changed
+                    or current is None
+                    or current.jpeg != latest.jpeg
+                    or not usable(current)
+                    or self.frame_held(frame)
+                    or self._ref_context(current) != context
+                ):
+                    return {"ok": False, "error": "screen changed during verification; check the current screen"}
             p = answers[0].probability if answers else None
             if isinstance(p, bool) or not isinstance(p, (float, int)) or not math.isfinite(p) or not 0 <= p <= 1:
                 return {"ok": False, "error": "no usable verification answer"}
@@ -1341,6 +1358,7 @@ class LiveAgent:
         return {
             "provider": self.backend.name,
             "frames_sent": m.frames_sent,
+            "frames_skipped": m.frames_skipped,
             "frames_per_min": round(m.frames_sent / mins, 1),
             "crops_sent": m.crops_sent,
             "audio_s": round(m.audio_s, 1),

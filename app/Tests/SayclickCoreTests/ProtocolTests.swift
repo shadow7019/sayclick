@@ -37,6 +37,9 @@ import Testing
         let t = try env.payload(TaskUpdated.self)
         #expect(t.task_id == "3")
         #expect(t.notes == ["one"])
+        #expect(t.paused == nil)
+        let paused = try JSONDecoder().decode(TaskUpdated.self, from: Data(#"{"task_id":"3","state":"active","title":"Search","paused":true}"#.utf8))
+        #expect(paused.paused == true && paused.task_id == t.task_id)
     }
 
     @Test func nackAndResultsEncode() throws {

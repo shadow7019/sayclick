@@ -72,7 +72,7 @@
       "properties": {
         "type": {"enum": [
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
-          "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
+          "task.activate", "task.pause", "task.resume", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
@@ -89,7 +89,7 @@
         {"if": {"properties": {"type": {"const": "input.audio.end"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
         {"if": {"properties": {"type": {"const": "computer.command.results"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/CommandResults"}}}},
         {"if": {"properties": {"type": {"const": "computer.input.nack"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputNack"}}}},
-        {"if": {"properties": {"type": {"enum": ["task.activate", "task.dismiss", "task.finish"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TaskAction"}}}},
+        {"if": {"properties": {"type": {"enum": ["task.activate", "task.pause", "task.resume", "task.dismiss", "task.finish"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TaskAction"}}}},
         {"if": {"properties": {"type": {"const": "confirm.reply"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ConfirmReply"}}}},
         {"if": {"properties": {"type": {"const": "client.state"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ClientState"}}}},
         {"if": {"properties": {"type": {"const": "media.frame.meta"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/FrameMeta"}}}},
@@ -288,7 +288,7 @@
       "examples": [{"scope": "escape", "cmd_ids": ["0003"], "released": []}]
     },
     "TaskAction": {
-      "x-events": ["task.activate", "task.dismiss", "task.finish"], "x-direction": "client-to-brain",
+      "x-events": ["task.activate", "task.pause", "task.resume", "task.dismiss", "task.finish"], "x-direction": "client-to-brain",
       "type": "object", "required": ["task_id"], "additionalProperties": false,
       "properties": {"task_id": {"type": ["integer", "string"]}},
       "examples": [{"task_id": 1}]
@@ -532,6 +532,7 @@
       "type": "object", "required": ["task_id", "state", "title"], "additionalProperties": false,
       "properties": {
         "task_id": {"type": ["integer", "string"]},
+        "paused": {"type":"boolean", "description":"Present only for a planner that accepts task.pause and task.resume. In-flight input may finish. The original deadline still applies."},
         "state": {"enum": ["active", "queued", "done", "stopped"]},
         "title": {"type": "string"},
         "notes": {"oneOf": [{"type": "array", "items": {"type": "string"}}, {"type": "string"}]},

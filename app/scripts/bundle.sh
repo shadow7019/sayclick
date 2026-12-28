@@ -111,6 +111,10 @@ make_app() {
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$BIN/$exe" "$app/Contents/MacOS/$name"
   cp "$plist" "$app/Contents/Info.plist"
+  if [ "$name" = Sayclick ] && revision=$(git rev-parse --verify HEAD 2>/dev/null); then
+    git diff --quiet HEAD -- . ../src || revision="$revision-dirty"
+    plutil -insert SayclickRevision -string "$revision" "$app/Contents/Info.plist"
+  fi
   if [ -n "$icon" ]; then
     cp "$icon" "$app/Contents/Resources/$(basename "$icon")"
   fi

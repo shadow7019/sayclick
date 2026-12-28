@@ -420,11 +420,15 @@ def test_a_repeated_line_is_skipped_but_the_rest_of_the_turn_runs():
     assert "click 746 519 (skipped: the same action already ran" in provider.calls[3]["messages"][1].content
 
 
-def _screen_moves_after_each_action(brain):
+def _screen_moves_after_each_action(brain, *, change_on_done=False):
     run = brain.executor.execute
 
     async def execute(cmd, frame):
         res = await run(cmd, frame)
+        # A completion report posts no input. Only simulate concurrent UI
+        # change there when explicitly testing a stale verification result.
+        if cmd.verb == "done" and not change_on_done:
+            return res
         # The screen moved: a new, changed frame arrives after each action. It
         # reuses the last frame's time, as a coarse clock (Windows) can: the
         # guard must not depend on timestamps to see the change.

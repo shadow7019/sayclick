@@ -22,11 +22,13 @@ def test_ax_rejects_partial_wrong_role_and_ambiguous_names():
 
 def test_ax_failure_falls_back_and_provider_error_is_not_a_miss():
     async def run():
-        frame = SimpleNamespace()
+        frame = SimpleNamespace(width=32, height=24)
         grounder = SimpleNamespace(name="fixture", locate=AsyncMock(return_value=(4, 5)))
         resolver = Resolver(AsyncMock(side_effect=RuntimeError("AX failure")), grounder, lambda: frame)
         found = await resolver.find("Gmail")
         assert (found.x, found.y) == (4, 5)
+        grounder.locate.return_value = (32, 5)
+        assert await resolver.find("Gmail") is None
         grounder.locate.side_effect = RuntimeError("private error payload")
         try:
             await resolver.find("Gmail")

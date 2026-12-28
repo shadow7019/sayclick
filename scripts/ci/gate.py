@@ -216,6 +216,8 @@ def leaks() -> list[str]:
         for i, line in enumerate(text.splitlines(), start=1):
             if MACHINE_PATH.search(line):
                 problems.append(f"{rel}:{i}: machine path: {line.strip()[:160]}")
+            if "@" not in line:  # Avoid quadratic scans of long, encoded fixture lines.
+                continue
             for m in EMAIL.finditer(line):
                 if not EMAIL_OK.search(m.group(0)):
                     problems.append(f"{rel}:{i}: email: {line.strip()[:160]}")

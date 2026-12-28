@@ -17,6 +17,7 @@ from PIL import Image
 
 from .. import draw, instant
 from ..act.events import sync_held
+from ..tasks.progress import ProgressHistory
 from ..app_notes import AppNotes
 from ..audio import local_speech
 from ..audio.local_speech import LocalSpeechError, is_local
@@ -417,6 +418,7 @@ class Session:
         # HISTORY_TTL_S. In this session only; never in run logs.
         self._history = []  # (brain clock, mode, request, result, from_user)
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
+        self.pause_owner = None
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
         self.guard_refresh = None
@@ -425,6 +427,7 @@ class Session:
         # the app with memory.set. Held in this session only, never written
         # here; it reaches only the planner prompt.
         self.memory = ""
+        self.progress_history = ProgressHistory()
         self._execution = {}  # task id -> (mode, scripted), independent of later mode changes
         self.user_tasks = set()  # task ids the user started in the app (origin "user")
         self.routines = {}  # supplied by this client only, never read from another session
@@ -1027,6 +1030,18 @@ class Session:
                 if not self.target_app or self.local:
                     raise ValueError("element tables need a client with a target app")
                 self.elements.receive(d)
+            case "task.pause" | "task.resume":
+                key = int(d["task_id"])
+                planner = self.pause_owner
+                if key != self.current or not hasattr(planner, "resume_gate") or self.stopping:
+                    raise ValueError("This task is no longer running or cannot be paused.")
+                if event["type"] == "task.pause":
+                    planner.pause()
+                elif not planner.resume_gate.is_set():
+                    self.fresh_after = self.clock.now()
+                    planner.resume()
+                self._published_tasks.pop(key, None)
+                await self.publish_tasks()
             case "task.activate" | "task.dismiss" | "task.finish":
                 key = int(d["task_id"])
                 if not self.tasks.get(key):
@@ -1068,7 +1083,7 @@ class Session:
     def describe(self, t):
         if t is None:
             raise ValueError("unknown task")
-        return dict(
+        row = dict(
             task_id=t.id,
             title=t.title,
             state="stopped" if t.id in self.stopped else t.status,
@@ -1077,6 +1092,10 @@ class Session:
             # memory keeps only these, never a task the model added.
             origin="user" if t.id in self.user_tasks else "model",
         )
+
+        if t.id == self.current and row["state"] == "active" and self.pause_owner is not None:
+            row["paused"] = not self.pause_owner.resume_gate.is_set()
+        return row
 
     def describe_mcp(self, t):
         """`describe` plus `outcome`, for MCP clients only (the app's
@@ -1088,21 +1107,13 @@ class Session:
         d = self.describe(t)
         if t.id in self._execution:
             d["execution_mode"], d["scripted"] = self._execution[t.id]
-        if t.id == self.current and self.planning is not None:
-            # Timing metadata only. Commands can contain private typed text.
-            timings = getattr(self.planning, "timings", ())
-            d["progress"] = {
-                "turn": getattr(self.planning, "current_turn", 0),
-                "coordinate_space": getattr(self.planning, "space", None),
-                "lines_processed": len(timings),
-                "screen_responses": sum(x.app_response_t is not None for x in timings),
-            }
         if d["state"] == "stopped":
             d["outcome"] = "stopped"
         elif d["state"] == "done":
             d["outcome"] = "needs_input" if t.id in self.asked else "completed"
         else:
             d["outcome"] = None
+        self.progress_history.describe(d, self.planning if t.id == self.current else None)
         return d
 
     async def publish_tasks(self, completed=None, candidate=None):
@@ -1328,6 +1339,7 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
         if user:
             self.user_tasks.add(t.id)
+        self.progress_history.restart(t.id)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
@@ -1428,11 +1440,14 @@ class Session:
                 and continuation_requested(t.title)
             ):
                 b.cfg.max_turns = -1
+            if routine is None and hasattr(b, "resume_gate"):
+                self.pause_owner = b
             await self.publish_tasks()
             await self.label("Thinking")
             async with asyncio.timeout(self.cfg.max_seconds if self.cfg.max_seconds >= 0 else None):
                 await self.fresh(allow_held=True)
                 self.planning = b
+                result = None
                 try:
                     if routine is None:
                         result = await b.run(t.title)
@@ -1452,6 +1467,7 @@ class Session:
                             result = await b.run(routine.request)
                 finally:
                     self.planning = None
+                    self.progress_history.finish(t.id, b, getattr(result, "status", None))
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
                 self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))
@@ -1507,6 +1523,8 @@ class Session:
             await self.emit("error", code=acting_code(exc), message=str(exc))
         except Exception as exc:
             await self.task_crashed(t, exc)
+        finally:
+            self.pause_owner = None
         self.tasks.done(t.id)
         self.current = None
         await self.publish_tasks(t.id, candidate)
@@ -1565,6 +1583,7 @@ class Session:
             self.user_tasks.add(t.id)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
+        self.progress_history.restart(t.id)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id

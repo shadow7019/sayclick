@@ -299,12 +299,22 @@ struct PopoverView: View {
     }
 
     /// The latest answer in words: copy it, or type it into the field you were in.
+    private func answerBody(_ text: String) -> some View {
+        Text(verbatim: text).font(T.body).foregroundStyle(P.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+    }
+
     func answerCard(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(text: state.answerIsProblem ? "What happened" : "Answer",
                           trailing: AnyView(Button("Dismiss") { state.answer = nil }.buttonStyle(LinkButton())))
-            Text(text).font(T.body).foregroundStyle(P.ink).lineLimit(6).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ViewThatFits(in: .vertical) {
+                answerBody(text)
+                ScrollView { answerBody(text) }.id(text)
+            }
+            .frame(maxHeight: 220)
             HStack(spacing: 8) {
                 Button("Copy") { state.copyAnswer() }.buttonStyle(SecondaryButton())
                 Button("Expand", action: openAnswer).buttonStyle(SecondaryButton())
@@ -332,6 +342,11 @@ struct PopoverView: View {
                         Text(t.title).font(T.headline).foregroundStyle(P.ink).lineLimit(2)
                         Spacer()
                         Text(elapsed(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
+                        if let control = state.plannerControl, control.run == t.run {
+                            Button(control.paused ? "Resume" : "Pause") { state.togglePlanner(control.run) }
+                                .buttonStyle(SecondaryButton())
+                                .help("Pause after in-flight input. The task time limit still applies.")
+                        }
                         Button { state.stop() } label: {
                             HStack(spacing: 4) {
                                 RoundedRectangle(cornerRadius: 1.5).fill(P.cutaway).frame(width: 7, height: 7)

@@ -147,20 +147,10 @@ def live_frame_context(session, frame: Frame) -> tuple:
     Frame metadata can be populated after the JPEG arrives, so copy values
     rather than keeping a mutable metadata reference."""
     state = getattr(session, "state", {})
-    display = frame.display
-    geometry = (
-        (display.display_id, display.x, display.y, display.width_pt, display.height_pt, display.scale)
-        if display is not None
-        else None
-    )
+    from ..capture.evidence import geometry
+
     return (
-        frame.width,
-        frame.height,
-        geometry,
-        frame.meta.get("display"),
-        repr(frame.meta.get("region")),
-        frame.meta.get("scale"),
-        frame.meta.get("hold_generation"),
+        *geometry(frame),
         getattr(session, "target_app", None),
         state.get("frontmost_app"),
         state.get("frontmost_bundle"),
@@ -187,11 +177,7 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) ->
     if not target_words:
         s = 0.6 if roles else 0.0
     else:
-        hit = sum(
-            1
-            for w in target_words
-            if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if min(len(w), len(x)) >= 4)
-        )
+        hit = sum(1 for w in target_words if w in cw)
         # Partial names cannot justify a deterministic coordinate click.
         if hit != len(target_words):
             return 0.0
@@ -583,7 +569,7 @@ class Resolver:
                 raise GroundingUnavailable(
                     "vision grounder failed; check model image support, API key and access"
                 ) from None
-            if pt and self._still_current(visual_context):
+            if pt and self._still_current(visual_context) and 0 <= pt[0] < frame.width and 0 <= pt[1] < frame.height:
                 self.stats["grounder"] += 1
                 return Found(
                     pt[0],
