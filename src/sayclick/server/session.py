@@ -391,6 +391,7 @@ class Session:
         # The client's OS from session.create (macos, windows, linux); None
         # until a client names one: the brain's own OS (platforms.py).
         self.platform = None
+        self.login_window = False
         self.app_notes = getattr(cfg, "app_notes", True)  # per-app notes in the prompt
         self.last_error = None
         self.capabilities = set()
@@ -580,6 +581,8 @@ class Session:
             log(f"provider warm-up skipped: {type(exc).__name__}")
 
     def media(self, msg):
+        if self.login_window:
+            return  # neither microphone nor login pixels may reach a model
         kind, ts, seq = HEADER.unpack_from(msg)
         if not math.isfinite(ts) or ts < 0:
             raise ValueError("invalid timestamp")
@@ -927,7 +930,30 @@ class Session:
                 # client cannot tell): never keep an older focus.
                 # Checked first: a malformed hold rejects the whole report,
                 # never half of it.
+                front, bundle = d.get("frontmost_app"), d.get("frontmost_bundle")
+                locked = resolve_platform(self.platform) == "macos" and (
+                    front == "loginwindow" or bundle == "com.apple.loginwindow"
+                )
+                # A missing focus report is not evidence of an unlock. Wait
+                # for another application and then a post-hold screenshot.
+                if locked or (self.login_window and not any(
+                    isinstance(value, str) and value.strip() for value in (front, bundle)
+                )):
+                    if not self.login_window:
+                        self.login_window = True
+                        self.note_frames_held("macOS login window")
+                        self.state.clear()
+                        self.state_t = time.monotonic()
+                        self._validated_jpeg = None
+                        await self.stop(reason="macOS login window appeared.")
+                        await self.live_stop()
+                    if "drive_consent" in d and d["drive_consent"] is not True:
+                        self.consent = False
+                        if self.mode == "drive":
+                            self.mode = "dry-run"
+                    return
                 self.note_frames_held(d.get("frames_held"))
+                self.login_window = False
                 self.state.pop("ax_focus", None)
                 # The same for the front app's bundle id: a report without
                 # it (another app in front in Private mode) is unknown.
@@ -1228,6 +1254,8 @@ class Session:
         return self.stopping or self.acting or (self.job is not None and not self.job.done())
 
     def idle(self):
+        if self.login_window:
+            raise ValueError(self.held_message())
         if self.turn_busy():
             raise ValueError("busy, stop the active task first")
 
@@ -1672,6 +1700,9 @@ class Session:
         from ..live import LiveAgent, ProviderGrounder, Resolver, fallbacks, make_backend
         from ..live.verify import choose_verifier
 
+        if self.login_window:
+            await self.emit("live.state", on=False, provider="", error=self.held_message())
+            raise LiveStartError(self.held_message())
         if self.live is not None or self.guard_tripped():
             return
         self.live_starts += 1  # before any await or refusal: this attempt reports for itself

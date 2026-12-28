@@ -88,3 +88,42 @@ def test_dropped_jpeg_is_not_reused(session):
         session.media(packet(2, jpeg))
     assert decode.call_count == 1
     assert session.ring.newest().changed
+
+
+def test_login_window_interrupts_once_and_requires_fresh_unlocked_pixels(session):
+    async def run():
+        session.platform = "macos"
+        session.local = False  # synthetic client supplies all frames
+        jpeg = encode_jpeg(Image.new("RGB", (160, 90), "blue"))
+        session.media(packet(1, jpeg))
+        job = session.job = asyncio.create_task(asyncio.Event().wait())
+
+        async def report(**data):
+            await session.receive(json.dumps({"type": "client.state", "data": data}))
+
+        try:
+            await report(frontmost_app="loginwindow")
+            assert job.cancelled()
+            with pytest.raises(ValueError, match="login window"):
+                await session.live_start("fake:fixture")
+            assert session.live is None
+            after = session.fresh_after
+            await report(frontmost_bundle="com.apple.loginwindow")
+            await report()
+            assert session.fresh_after == after
+            session.media(packet(2, jpeg))
+            session.media(HEADER.pack(2, 1.0, 1) + bytes(480))
+            assert session.ring.seq == 1 and not session.audio
+            with pytest.raises(ValueError, match="login window"):
+                await session.call("observe")
+            with pytest.raises(ValueError, match="login window"):
+                await session.start("scroll down")
+            await report(frontmost_app="TestWindow")
+            assert session.frame_hold() and session.frames_held is None
+            session.media(packet(3, jpeg))
+            assert (await session.call("observe"))["seq"] == 3
+            assert job.cancelled()
+        finally:
+            await session.close()
+
+    asyncio.run(run())
