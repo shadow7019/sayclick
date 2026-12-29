@@ -952,6 +952,7 @@ def test_grounder_follows_the_provider_coordinate_space():
     def grounder(provider):
         g = ProviderGrounder.__new__(ProviderGrounder)
         g.provider, g.calls, g.input_tokens, g.output_tokens = provider, 0, 0, 0
+        g.crop_zoom = False  # coordinate space only; crop-zoom has its own tests
         return g
 
     frame = Frame(jpeg(1000, 800), 1000, 800, 0.0)

@@ -62,6 +62,32 @@ def _centers(frame, normalized):
         _busy.release()
 
 
+def _rows(frame):
+    """(label, centre_x, centre_y) in frame pixels; [] while OCR is busy."""
+    if not _busy.acquire(blocking=False):
+        return []
+    try:
+        return [
+            (label, round(x * frame.width), round(y * frame.height))
+            for label, x, y in _read(frame.jpeg)
+            if 0 <= round(x * frame.width) < frame.width and 0 <= round(y * frame.height) < frame.height
+        ]
+    finally:
+        _busy.release()
+
+
+async def rows(frame):
+    """OCR label centres as data, for callers that place marks themselves
+    (brain/som.py) instead of handing the planner the formatted string."""
+    if sys.platform != "darwin":
+        return []
+    try:
+        async with asyncio.timeout(1.0):
+            return await asyncio.to_thread(_rows, frame)
+    except Exception:
+        return []
+
+
 async def centers(frame, normalized):
     if sys.platform != "darwin":
         return ""

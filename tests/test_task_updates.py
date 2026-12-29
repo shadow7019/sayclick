@@ -14,10 +14,11 @@ from sayclick.server.session import Session
 
 def app_fields(mcp):
     """An MCP task record (or list) as the app sees it: MCP adds `outcome`
-    (public #1164), task.updated does not."""
+    (public #1164), `phase`/`progress` (planner telemetry from
+    describe_mcp) and execution fields, task.updated does not."""
     if isinstance(mcp, list):
         return [app_fields(t) for t in mcp]
-    return {k: v for k, v in mcp.items() if k not in {"outcome", "execution_mode", "scripted", "progress"}}
+    return {k: v for k, v in mcp.items() if k not in {"outcome", "execution_mode", "scripted", "progress", "phase"}}
 
 
 @asynccontextmanager

@@ -644,10 +644,22 @@ def doctor_notes(cfg: Config) -> list[str]:
 def pointer_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     """(status line, fix or None) for the pointer lane. Sends no frames."""
     if not cfg.pointer or cfg.pointer.strip().lower() in ("off", "none"):
-        return "off (optional: SAYCLICK_POINTER=dexter and SAYCLICK_DEXTER_URL=ws://host:port/ws)", None
-    from .point import PointerError, pointer_url
+        return (
+            "off (optional: SAYCLICK_POINTER=dexter uses a dexter-server on this Mac at "
+            "ws://127.0.0.1:8770/ws; SAYCLICK_DEXTER_URL=ws://host:port/ws for another)",
+            None,
+        )
+    from .point import PointerError, grounder_fallback_spec, pointer_url
     from .point.dexter import cleartext_remote
     from .point.dexter import probe as dexter_probe
+
+    fallback = grounder_fallback_spec(cfg)
+    fallback_note = (
+        f" Simple clicks fall back to the grounder ({fallback}) while Dexter is down."
+        if fallback
+        else " No grounder fallback: set grounder in your config (or use a local one) "
+        "and simple clicks will fall back to it while Dexter is down."
+    )
 
     try:
         url = pointer_url(cfg.pointer, cfg)
@@ -659,12 +671,12 @@ def pointer_check(cfg: Config, probe=None) -> tuple[str, str | None]:
         return f"NOT REACHABLE: {exc}", (
             f"The pointer lane is on but no dexter-server answers at {url}. Start one (on a Mac: "
             "dexter-server serve --host 127.0.0.1 --port 8770 --device mlx), fix SAYCLICK_DEXTER_URL, "
-            "or unset SAYCLICK_POINTER."
+            "or unset SAYCLICK_POINTER." + fallback_note
         )
     line = f"{url} ok, {status}"
     if cleartext_remote(url):
         line += " (WARNING: ws:// to another host sends app frames unencrypted; use wss:// or an SSH tunnel)"
-    return line + ". Frames flow only from a client with a target app.", None
+    return line + ". Frames flow only from a client with a target app." + fallback_note, None
 
 
 LOCAL_STT_START = (
@@ -1627,6 +1639,10 @@ def build_parser() -> argparse.ArgumentParser:
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
+    ex = sub.add_parser("export-dataset", help="export labelled task outcomes from run logs as JSONL (local only)")
+    ex.add_argument("--runs", help="runs directory or one .jsonl log (default: configured runs dir)")
+    ex.add_argument("--out", help="write JSONL here instead of stdout")
+    ex.set_defaults(func=cmd_export_dataset)
     from .update import add_parser as add_update_parser
 
     add_update_parser(sub)  # sayclick update check|download (design: src/sayclick/update.py)
@@ -2009,6 +2025,22 @@ def cmd_speech_model(args):
         print(f"error {exc}", flush=True)
         return 1
     print("ready", flush=True)
+    return 0
+
+
+def cmd_export_dataset(args):
+    import json as _json
+
+    from .config import load_config
+    from .telemetry import export_dataset
+
+    runs = args.runs or load_config().runs_dir
+    records = export_dataset(runs, args.out)
+    if args.out:
+        print(f"wrote {len(records)} labelled outcomes to {args.out}")
+    else:
+        for rec in records:
+            print(_json.dumps(rec, default=str))
     return 0
 
 

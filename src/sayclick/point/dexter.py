@@ -36,6 +36,11 @@ from .gestures import Lane, classify, presses_twice, to_px
 from .wire import Rect
 
 JPEG_QUALITY = 50  # what Dexter's own client sends
+# `pointer = "dexter"` with no URL means a dexter-server on this Mac at the
+# port the README/doctor start command uses, so the basic local setup is one
+# setting (SAYCLICK_POINTER=dexter), not two. Loopback only: frames stay on
+# this computer, exactly as with that URL written out.
+DEFAULT_DEXTER_URL = "ws://127.0.0.1:8770/ws"
 LIT = 24
 WARMUP_TIMEOUT_S = 240.0  # first MLX forward pass compiles kernels
 STEP_TIMEOUT_S = 10.0

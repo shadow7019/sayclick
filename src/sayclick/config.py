@@ -131,6 +131,9 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # Sent as-is to OpenAI-compatible servers: on a paid endpoint a higher
         # effort bills more reasoning tokens, so a cloned repo may not raise it.
         "reasoning_effort",
+        # Two-pass grounding bills a second grounder call per target, so a
+        # cloned repo may not switch it on (or off) either.
+        "grounder_crop_zoom",
     }
 )
 
@@ -268,7 +271,11 @@ class Config:
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SAYCLICK_POINTER and
-    # SAYCLICK_DEXTER_URL set these from the environment.
+    # SAYCLICK_DEXTER_URL set these from the environment. Plain "dexter" with
+    # no dexter_url means a dexter-server on this Mac at
+    # ws://127.0.0.1:8770/ws (point.DEFAULT_DEXTER_URL). While Dexter is
+    # unreachable, simple clicks fall back to the grounder below when the
+    # user named it or it is local (point.grounder_fallback_spec).
     pointer: str = ""  # "" | "dexter" | "dexter:ws://host:port/ws"
     dexter_url: str = ""
     pointer_max_seconds: float = 20.0
@@ -296,6 +303,14 @@ class Config:
     # live mode (README: Live mode)
     live_provider: str = "gemini-live:gemini-live-1"
     grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = AX only
+    # Two-pass grounding: after the grounder's full-frame point, crop around
+    # it, upscale the crop and ask again, then map the refined point back
+    # (live/resolve.py). More accurate on small controls, at the cost of a
+    # second grounder call per target. SAYCLICK_GROUNDER_CROP_ZOOM=0 (or
+    # grounder_crop_zoom = false) keeps the single full-frame pass. The crop
+    # goes only to the grounder already chosen above; a failed or
+    # not-found second pass falls back to the first point.
+    grounder_crop_zoom: bool = True
     live_silence_ms: int = 300  # end-of-speech silence before the live model answers
 
     # ChatGPT plan (provider "chatgpt:"): runs the user's own Codex CLI. Off

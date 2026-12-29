@@ -507,8 +507,8 @@ def test_pointer_config_and_url_rules(monkeypatch, empty_config):
     for bad in ("dexter:http://x/ws", "dexter:ws://x/other", "dexter:ws://x/ws?a=1", "other"):
         with pytest.raises(PointerError):
             pointer_url(bad, cfg)
-    with pytest.raises(PointerError):
-        pointer_url("dexter", Config())
+    # Plain "dexter" with no URL is the local default endpoint.
+    assert pointer_url("dexter", Config()) == "ws://127.0.0.1:8770/ws"
     assert get_pointer("", cfg) is None and get_pointer("off", cfg) is None
     assert cleartext_remote("ws://10.0.0.5:8765/ws") and not cleartext_remote("ws://127.0.0.1:8770/ws")
     assert not cleartext_remote("wss://gpu.example/ws")
@@ -558,8 +558,13 @@ def test_remote_cleartext_needs_an_explicit_opt_in(monkeypatch, empty_config):
 def test_doctor_pointer_check():
     line, fix = pointer_check(Config())
     assert line.startswith("off") and fix is None
-    line, fix = pointer_check(Config(pointer="dexter"))
-    assert "MISCONFIGURED" in line and "SAYCLICK_DEXTER_URL" in fix
+
+    async def down_local(url, key):
+        assert url == "ws://127.0.0.1:8770/ws"  # plain dexter probes the local default
+        raise PointerError("cannot reach it")
+
+    line, fix = pointer_check(Config(pointer="dexter"), probe=down_local)
+    assert "NOT REACHABLE" in line and "dexter-server serve" in fix
 
     async def up(url, key):
         return "model dexter-1-0.8b, 30 Hz, handshake 4 ms"

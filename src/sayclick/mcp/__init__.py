@@ -197,6 +197,19 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         return await bridge.call("decide", questions=[q.model_dump() for q in questions])
 
     @m.tool()
+    async def sayclick_verify(instruction: str) -> list[dict]:
+        """Verify on a fresh screen that `instruction` now holds, without acting.
+        Returns the decide lane's predicate verdict; unsupported means unverified,
+        never assume success. Use after sayclick_act/run_task before reporting done."""
+        instruction = instruction.strip()
+        if not instruction:
+            raise ValueError("verify needs a statement to check, e.g. 'The email was sent'")
+        return await bridge.call(
+            "decide",
+            questions=[{"name": "verify", "kind": "predicate", "instructions": instruction}],
+        )
+
+    @m.tool()
     async def sayclick_stop() -> dict:
         """Cancel the current task and pending commands. A fresh frame is required to resume."""
         return await bridge.call("stop")

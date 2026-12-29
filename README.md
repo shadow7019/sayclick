@@ -271,7 +271,7 @@ sayclick notes remove Mail                                             # or: say
 
 Live mode keeps one realtime multimodal model connected: it hears you continuously, sees the screen as it changes (about one frame per second while you talk, fewer when idle) and acts through tool calls while you are still speaking. It is separate from the `--live` flag, which only turns off dry-run.
 
-- **Tools.** `act` runs command lines, `find` resolves a described target from the target app's accessibility tree first and falls back to a grounding model, `check` asks the decision model whether something is done, `say` shows text in the speech bubble, and `task` hands longer multi-step work to the regular planner.
+- **Tools.** `act` runs command lines, `find` resolves a described target from the target app's accessibility tree first and falls back to a grounding model (which by default refines its point with a second, crop-zoomed look; `grounder_crop_zoom = false` or `SAYCLICK_GROUNDER_CROP_ZOOM=0` keeps one pass), `check` asks the decision model whether something is done, `say` shows text in the speech bubble, and `task` hands longer multi-step work to the regular planner.
 - **Same safety.** Every action goes through the same gate as the rest of Sayclick: deny rules block, the Dry-run, Background and Drive modes apply, and Esc twice stops everything; confirmations remain active in hands-free mode. Raw coordinates are only accepted near something `find` returned.
 - **Privacy.** Live streams your voice and the whole screen to the Live model while it is on. In Private mode only the app you pick is captured and read: accessibility lookups read that app only and anything outside its windows is masked out of the frames. Password field values are never read in either mode.
 - **Providers.** `live_provider` in `sayclick.toml`: `gemini-live:<model>` (default) or `openai-realtime:<model>`. `qwen:<model>` (Qwen Omni realtime) is experimental and untested: the CLI can use it, the app never offers it. `fake:fixture` runs offline for tests.
@@ -387,9 +387,12 @@ Tools:
 | `sayclick_task_status`, `sayclick_tasks` | Follow one task or list them |
 | `sayclick_act` | Send command lines, validated and passed through the safety gate |
 | `sayclick_decide` | Ask the decision model typed questions about the current frame |
+| `sayclick_verify` | Check a statement holds on a fresh screen, without acting (unsupported = unverified) |
 | `sayclick_point` | Hand one mouse step (`Click the "Apply" button`) to the optional pointer lane |
 | `sayclick_stop` | Stop the planner and cancel pending commands |
 | `sayclick_set_mode` | Switch between `dry-run`, `background`, `drive` and `guide` while idle |
+
+Every tool goes through the same safety gate as the app: send/delete/submit/pay and credential steps still confirm, and only the app can grant drive consent. Verify with `sayclick_verify` (or `sayclick_observe`) after acting before reporting success.
 
 Run `sayclick serve` with the app connected and the MCP server drives the app through the same brain. With no app connected, it captures the screen itself and runs in dry-run only.
 
@@ -430,7 +433,7 @@ To remove a downloaded model, run `sayclick speech-model remove <model>`, for ex
 
 Keys are read from environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `NVIDIA_API_KEY`, ...) at call time and never written to disk. Use another variable name with `--key-env anthropic=MY_CLAUDE_KEY`. See `.env.example`.
 
-Pointer lane (optional): with `SAYCLICK_POINTER=dexter` and `SAYCLICK_DEXTER_URL=ws://host:port/ws` pointing at a running Dexter-1 server, the planner can write `point "Click the \"Apply\" button"` and a small pointer model finds the target. The clicks, scrolls and drags it returns go through the same safety gate and modes. It only sees frames of the one app the client targets. On an M1 Pro (MLX) a step takes about 0.95 s; a 4090-class GPU is built for about 0.13 s. `sayclick doctor` checks the connection. The instruction text and the app's frames go to that server: for a remote one use `wss://` or an SSH tunnel and set `DEXTER_SERVER_KEY` (server) and `SAYCLICK_DEXTER_KEY` (Sayclick); `ws://` to another host is refused unless `SAYCLICK_DEXTER_ALLOW_CLEARTEXT=1`.
+Pointer lane (optional): with `SAYCLICK_POINTER=dexter`, the planner can write `point "Click the \"Apply\" button"` and a small pointer model finds the target. That alone looks for a Dexter-1 server on this Mac at `ws://127.0.0.1:8770/ws`; set `SAYCLICK_DEXTER_URL=ws://host:port/ws` for a server elsewhere. While Dexter is unreachable and has not acted yet, a simple click instruction falls back to the general vision grounder (`grounder` in your config, with crop-zoom refinement) when you named that grounder or it runs on this Mac — frames never gain a new cloud recipient just because the local server is down, and drags, scrolls and double clicks still report Dexter's error instead of guessing. The clicks, scrolls and drags it returns go through the same safety gate and modes. It only sees frames of the one app the client targets. On an M1 Pro (MLX) a step takes about 0.95 s; a 4090-class GPU is built for about 0.13 s. `sayclick doctor` checks the connection. The instruction text and the app's frames go to that server: for a remote one use `wss://` or an SSH tunnel and set `DEXTER_SERVER_KEY` (server) and `SAYCLICK_DEXTER_KEY` (Sayclick); `ws://` to another host is refused unless `SAYCLICK_DEXTER_ALLOW_CLEARTEXT=1`.
 
 ## Why it feels fast
 

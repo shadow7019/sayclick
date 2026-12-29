@@ -321,6 +321,73 @@ class GroundingUnavailable(RuntimeError):
     """A safe, user-facing reason a target could not be evaluated."""
 
 
+# Two-pass crop-zoom (ProviderGrounder.locate): the crop window is this
+# fraction of the frame in each dimension, centred on the first-pass point
+# and clamped to the frame, then upscaled back to the frame's size so the
+# target occupies ~2.5x more of the model's image. The second pass gets its
+# own budget inside the Resolver's 15 s locate timeout; on timeout the
+# first-pass point stands instead of the whole locate failing.
+CROP_ZOOM_FRACTION = 0.4
+CROP_ZOOM_TIMEOUT_S = 8.0
+CROP_ZOOM_MIN_PX = 32  # a smaller crop is not a zoom worth a second call
+
+
+def crop_box(point: tuple[int, int], width: int, height: int) -> tuple[int, int, int, int] | None:
+    """(left, top, right, bottom) of the crop-zoom window around `point` in a
+    width x height frame, or None when the frame is too small to zoom."""
+    w = round(width * CROP_ZOOM_FRACTION)
+    h = round(height * CROP_ZOOM_FRACTION)
+    if w < CROP_ZOOM_MIN_PX or h < CROP_ZOOM_MIN_PX or w >= width or h >= height:
+        return None
+    left = min(max(point[0] - w // 2, 0), width - w)
+    top = min(max(point[1] - h // 2, 0), height - h)
+    return left, top, left + w, top + h
+
+
+def map_crop_point(
+    point: tuple[int, int], box: tuple[int, int, int, int], crop_width: int, crop_height: int
+) -> tuple[int, int]:
+    """A point in the upscaled crop image, back in full-frame pixels."""
+    left, top, right, bottom = box
+    return (
+        round(left + point[0] * (right - left) / crop_width),
+        round(top + point[1] * (bottom - top) / crop_height),
+    )
+
+
+def crop_frame(frame: Frame, box: tuple[int, int, int, int]) -> Frame:
+    """The crop of `frame` inside `box` (frame pixels), upscaled to the
+    frame's own size. Raises on an undecodable frame; the caller falls back
+    to the first-pass point. The crop is a subset of a frame the grounder
+    already received, sent only to that same grounder."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    left, top, right, bottom = box
+    with Image.open(BytesIO(frame.jpeg)) as img:
+        img.load()
+        # The JPEG's real size is the truth for cropping; the point and box
+        # are in frame.width/height space, which a client could report
+        # differently.
+        sx, sy = img.width / frame.width, img.height / frame.height
+        crop = img.crop((round(left * sx), round(top * sy), round(right * sx), round(bottom * sy)))
+    if crop.width < 1 or crop.height < 1:
+        raise ValueError("empty crop")
+    crop = crop.convert("RGB").resize((frame.width, frame.height), Image.LANCZOS)
+    buf = BytesIO()
+    crop.save(buf, "JPEG", quality=85)
+    return Frame(
+        jpeg=buf.getvalue(),
+        width=frame.width,
+        height=frame.height,
+        t=frame.t,
+        seq=frame.seq,
+        label=f"zoomed crop {box} of the screen",
+        meta={"crop_zoom": list(box)},
+    )
+
+
 class ProviderGrounder:
     """Ask a vision model for one `click X Y` line on the newest frame.
 
@@ -328,6 +395,10 @@ class ProviderGrounder:
     a 0-999 grid, mapped back to frame pixels by the adapter), any provider
     that takes images, and local servers (MLX via `mlx_vlm.server` or LM
     Studio) through `openai-compatible:` / `lmstudio:` specs.
+
+    With `grounder_crop_zoom` on (the default) locate() runs a second,
+    crop-zoom pass around the first point and falls back to that point if
+    the second pass fails; see locate().
     """
 
     def __init__(self, spec: str, config):
@@ -341,8 +412,49 @@ class ProviderGrounder:
         self.calls = 0
         self.input_tokens = 0
         self.output_tokens = 0
+        # config.grounder_crop_zoom (SAYCLICK_GROUNDER_CROP_ZOOM); a config
+        # without the field (older doubles in tests) keeps the default.
+        self.crop_zoom = bool(getattr(config, "grounder_crop_zoom", True))
+        self.zoomed = 0  # second passes that refined the point
+        self.zoom_fallbacks = 0  # second passes that failed; first point kept
 
     async def locate(self, target: str, frame: Frame) -> tuple[int, int] | None:
+        """Full-frame point, refined by a crop-zoom second pass when enabled.
+
+        The first pass is the rough locate. When it finds a point and
+        crop-zoom is on, the crop around that point is upscaled and located
+        again, and the refined point is mapped back to full-frame pixels.
+        A second pass that errors, times out, or reports not found (the
+        grammar carries no confidence score, so those are the low-confidence
+        signals) keeps the first-pass point: zooming must never turn a
+        usable point into a failure. Cancellation still propagates.
+        """
+        point = await self._locate_once(target, frame)
+        if point is None or not getattr(self, "crop_zoom", True):
+            return point
+        box = crop_box(point, frame.width, frame.height)
+        if box is None:
+            return point
+        try:
+            zoomed = crop_frame(frame, box)
+            async with asyncio.timeout(CROP_ZOOM_TIMEOUT_S):
+                refined = await self._locate_once(target, zoomed, zoomed=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self.zoom_fallbacks = getattr(self, "zoom_fallbacks", 0) + 1
+            return point
+        if refined is None:
+            self.zoom_fallbacks = getattr(self, "zoom_fallbacks", 0) + 1
+            return point
+        mapped = map_crop_point(refined, box, zoomed.width, zoomed.height)
+        if not (0 <= mapped[0] < frame.width and 0 <= mapped[1] < frame.height):
+            self.zoom_fallbacks = getattr(self, "zoom_fallbacks", 0) + 1
+            return point
+        self.zoomed = getattr(self, "zoomed", 0) + 1
+        return mapped
+
+    async def _locate_once(self, target: str, frame: Frame, *, zoomed: bool = False) -> tuple[int, int] | None:
         from ..commands import GRID, NORM1000, coordinate_space, grid_to_frame
 
         grid = coordinate_space(self.provider) == NORM1000  # e.g. Gemini models point on a 0-1000 grid
@@ -351,8 +463,9 @@ class ProviderGrounder:
             if grid
             else f"in screenshot pixels (the screenshot is {frame.width}x{frame.height})"
         )
+        where = "This screenshot is a zoomed-in crop of part of the screen. " if zoomed else ""
         prompt = (
-            f"Click the center of: {target}.\n"
+            f"{where}Click the center of: {target}.\n"
             f'Reply with exactly one line `click X Y` {units}, or `say "not found"` if it is not visible.'
         )
         msgs = [

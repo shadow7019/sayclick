@@ -47,6 +47,10 @@ class Telemetry:
         self._fh.write(json.dumps(rec, default=lambda o: scrub(str(o))) + "\n")
         self._fh.flush()
 
+    def outcome(self, status: str, **fields: Any) -> None:
+        """Record a labelled task outcome (success/failure/stopped/...)."""
+        self.event("outcome", status=status, label=label_outcome(status), **fields)
+
     def close(self) -> None:
         if self._fh:
             self._fh.close()
@@ -95,3 +99,75 @@ def iter_run(path: str | Path) -> Iterator[dict[str, Any]]:
 
 def read_run(path: str | Path) -> list[dict[str, Any]]:
     return list(iter_run(path))
+
+
+# --- Labelled outcomes + dataset export (local-only, for fine-tuning) ---
+
+OUTCOME_LABELS = ("success", "failure", "stopped", "needs_input", "unknown")
+
+_STATUS_LABEL = {
+    "done": "success",
+    "complete": "success",
+    "completed": "success",
+    "ok": "success",
+    "error": "failure",
+    "timeout": "failure",
+    "max_turns": "failure",
+    "stuck": "failure",
+    "unverified": "failure",
+    "no_change": "failure",
+    "stopped": "stopped",
+    "asked": "needs_input",
+    "needs_input": "needs_input",
+}
+
+
+def label_outcome(status: str | None) -> str:
+    """Map a run/task status to a training label. Unknown stays unknown —
+    never guess success."""
+    return _STATUS_LABEL.get(str(status or "").strip().lower(), "unknown")
+
+
+def _outcome_record(source: str, event: dict[str, Any]) -> dict[str, Any]:
+    status = event.get("status") or event.get("outcome")
+    return {
+        "source": source,
+        "t": event.get("t"),
+        "task_id": event.get("task_id"),
+        "status": status,
+        "label": event.get("label") if event.get("label") in OUTCOME_LABELS else label_outcome(status),
+        "summary": event.get("summary"),
+        "turns": event.get("turns"),
+        "commands": event.get("commands"),
+        "error": event.get("error"),
+    }
+
+
+def export_dataset(runs: str | Path | list[str | Path], out: str | Path | None = None) -> list[dict[str, Any]]:
+    """Export labelled outcome examples from run logs as JSONL-ready dicts.
+
+    Reads `outcome` events (new) and `run_done` events (older logs, labelled
+    from their status). Frames were never stored and typed text was scrubbed
+    at write time, so the export inherits that privacy. Writes owner-only
+    JSONL to `out` when given; returns the records either way.
+    """
+    if isinstance(runs, (str, Path)):
+        p = Path(runs)
+        paths = sorted(p.glob("*.jsonl")) if p.is_dir() else [p]
+    else:
+        paths = [Path(r) for r in runs]
+    records: list[dict[str, Any]] = []
+    for path in paths:
+        if not path.is_file():
+            continue
+        for event in iter_run(path):
+            if event.get("type") in ("outcome", "run_done"):
+                records.append(_outcome_record(path.name, event))
+    if out is not None:
+        out = Path(out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(out, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            for rec in records:
+                fh.write(json.dumps(rec, default=str) + "\n")
+    return records
