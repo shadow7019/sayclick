@@ -212,13 +212,21 @@ public enum Apps {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return nil
         }
+        return pidAt(p, in: info, excluding: excluding)
+    }
+
+    /// Window-server order is front to back. Floating app panels are valid
+    /// input targets too, and transparent windows cannot intercept a click.
+    static func pidAt(_ p: CGPoint, in info: [[String: Any]], excluding: Set<pid_t> = []) -> pid_t? {
         for w in info {
-            guard let layer = w[kCGWindowLayer as String] as? Int, layer == 0,
-                let pid = w[kCGWindowOwnerPID as String] as? pid_t, !excluding.contains(pid),
-                let b = w[kCGWindowBounds as String] as? [String: CGFloat]
+            guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                !excluding.contains(pid),
+                let bounds = w[kCGWindowBounds as String] as? [String: CGFloat],
+                let width = bounds["Width"], let height = bounds["Height"], width > 0, height > 0
             else { continue }
-            let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
-            if r.contains(p) { return pid }
+            if let alpha = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha <= 0 { continue }
+            let rect = CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: width, height: height)
+            if rect.contains(p) { return pid }
         }
         return nil
     }

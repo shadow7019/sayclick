@@ -551,6 +551,23 @@ import Testing
         return r
     }
 
+    @Test func backgroundTargetFindsVisibleFloatingAppPanels() {
+        func row(_ pid: pid_t, _ layer: Int, _ alpha: Double, _ x: CGFloat = 100) -> [String: Any] {
+            [
+                kCGWindowOwnerPID as String: NSNumber(value: pid),
+                kCGWindowLayer as String: NSNumber(value: layer),
+                kCGWindowAlpha as String: NSNumber(value: alpha),
+                kCGWindowBounds as String: ["X": x, "Y": CGFloat(100), "Width": CGFloat(100), "Height": CGFloat(80)] as [String: CGFloat],
+            ]
+        }
+        let point = CGPoint(x: 150, y: 140)
+        let floating = [row(500, 3, 1), row(600, 0, 1)]
+        #expect(Apps.pidAt(point, in: floating) == 500)
+        #expect(Apps.pidAt(point, in: floating, excluding: [500]) == 600)
+        #expect(Apps.pidAt(point, in: [row(500, 3, 0), row(600, 0, 1)]) == 600)
+        #expect(Apps.pidAt(CGPoint(x: 250, y: 140), in: floating) == nil)
+    }
+
     /// Every layer counts: a floating panel, banner, Dock or menu from
     /// another app over the target takes the click, so the point is refused.
     @Test func clickStackCountsWindowsOnEveryLayer() {
