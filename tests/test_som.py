@@ -189,6 +189,7 @@ def test_mark_reply_through_line_parser():
     from PIL import Image, ImageDraw
     from sayclick.brain.som import set_of_marks
     from sayclick.commands import Command, LineParser, Rejected
+
     img = Image.new("RGB", (400, 300), (255, 255, 255))
     ImageDraw.Draw(img).rectangle([50, 50, 150, 90], fill=(30, 100, 220))
     result = set_of_marks(img)

@@ -1683,7 +1683,10 @@ class Session:
                 safe = replace(timing, command=kind, extra={}, headers_t=None, line_start_t=None)
                 self.telemetry.event("timing", **safe.to_dict())
             from ..telemetry import label_outcome
-            self.telemetry.event("run_done", status=status, label=label_outcome(status), summary=kind, turns=0, commands=len(timings))
+
+            self.telemetry.event(
+                "run_done", status=status, label=label_outcome(status), summary=kind, turns=0, commands=len(timings)
+            )
         except OSError:
             log("Could not record instant command timings")
 

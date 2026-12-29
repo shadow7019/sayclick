@@ -682,8 +682,13 @@ class LineParser:
             if point is None:
                 self.count += 1
                 return [Rejected(line, "unknown mark", self.count - 1)]
-            cmd = Command("click", {"x": point[0], "y": point[1], "button": "left", "count": 1},
-                          f"click {point[0]} {point[1]}", self.count, source=line)
+            cmd = Command(
+                "click",
+                {"x": point[0], "y": point[1], "button": "left", "count": 1},
+                f"click {point[0]} {point[1]}",
+                self.count,
+                source=line,
+            )
             self.count += 1
             return [cmd]
         if self.space == NORM1000:

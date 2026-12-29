@@ -70,6 +70,7 @@ model calls of its own):
 
 ```python
 import sys
+
 sys.path.insert(0, "tests/bench/grounding")
 from grounding_cases import synthetic_cases, load_cases
 from run_grounding import locate_grounder, score
